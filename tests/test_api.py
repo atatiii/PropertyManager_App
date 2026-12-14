@@ -61,6 +61,7 @@ class PropertyManagerAPITests(unittest.TestCase):
             "/api/files/legal/test.pdf",
             "/api/units",
             "/api/payments/monthly-queue",
+            "/api/payments/grid",
             "/api/legal",
             "/api/export/excel",
         ):
@@ -143,6 +144,13 @@ class PropertyManagerAPITests(unittest.TestCase):
             queue_res = self.client.get("/api/payments/monthly-queue?jalali_month=1405/09", headers=headers)
             self.assertEqual(queue_res.status_code, 200)
             self.assertGreater(queue_res.json()["count"], 0)
+
+            grid_res = self.client.get("/api/payments/grid", headers=headers)
+            self.assertEqual(grid_res.status_code, 200)
+            grid_data = grid_res.json()
+            self.assertEqual(grid_data["count"], 8)
+            for item in grid_data["items"]:
+                self.assertEqual(len(item["cells"]), 12)
 
             legal_res = self.client.get("/api/legal", headers=headers)
             self.assertEqual(legal_res.status_code, 200)

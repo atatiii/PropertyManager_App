@@ -104,6 +104,77 @@ def get_monthly_queue(
     }
 
 
+@router.get("/grid")
+def get_payment_grid(conn: pyodbc.Connection = Depends(db.get_db_dep)) -> dict[str, Any]:
+    """Return every active/legal lease with its ordered 12 payment cells in one response."""
+    rows = db.fetch_all(
+        conn,
+        """
+        SELECT
+            l.id AS lease_id,
+            l.status AS lease_status,
+            l.due_day,
+            l.monthly_rent_toman,
+            u.id AS unit_id,
+            u.complex_name,
+            u.unit_number,
+            t.full_name AS tenant_name,
+            rp.id AS payment_id,
+            rp.month_index,
+            rp.jalali_month_label,
+            rp.due_date_gregorian,
+            rp.expected_amount_toman,
+            rp.paid_amount_toman,
+            rp.shortfall_toman,
+            rp.status,
+            rp.paid_date_jalali,
+            rp.receipt_file_path,
+            rp.notes
+        FROM dbo.leases l
+        JOIN dbo.units u ON u.id = l.unit_id
+        JOIN dbo.tenants t ON t.id = l.tenant_id
+        JOIN dbo.rent_payments rp ON rp.lease_id = l.id
+        WHERE l.status IN (N'active', N'legal')
+        ORDER BY u.complex_name ASC, u.unit_number ASC, rp.month_index ASC
+        """,
+    )
+
+    leases: dict[int, dict[str, Any]] = {}
+    for row in rows:
+        lease = leases.setdefault(
+            row["lease_id"],
+            {
+                "lease_id": row["lease_id"],
+                "lease_status": row["lease_status"],
+                "due_day": row["due_day"],
+                "monthly_rent_toman": row["monthly_rent_toman"],
+                "unit_id": row["unit_id"],
+                "complex_name": row["complex_name"],
+                "unit_number": row["unit_number"],
+                "tenant_name": row["tenant_name"],
+                "cells": [],
+            },
+        )
+        lease["cells"].append(
+            {
+                "payment_id": row["payment_id"],
+                "month_index": row["month_index"],
+                "jalali_month_label": row["jalali_month_label"],
+                "due_date_gregorian": row["due_date_gregorian"],
+                "expected_amount_toman": row["expected_amount_toman"],
+                "paid_amount_toman": row["paid_amount_toman"],
+                "shortfall_toman": row["shortfall_toman"],
+                "status": row["status"],
+                "paid_date_jalali": row["paid_date_jalali"],
+                "receipt_file_path": row["receipt_file_path"],
+                "notes": row["notes"],
+            }
+        )
+
+    items = list(leases.values())
+    return {"count": len(items), "items": items}
+
+
 @router.patch("/{payment_id}")
 def update_payment(
     payment_id: int,

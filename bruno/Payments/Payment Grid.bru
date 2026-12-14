@@ -1,0 +1,15 @@
+meta {
+  name: Payment Grid
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/payments/grid
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
