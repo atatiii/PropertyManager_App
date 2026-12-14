@@ -1,0 +1,15 @@
+meta {
+  name: List Legal Cases
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/legal
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}

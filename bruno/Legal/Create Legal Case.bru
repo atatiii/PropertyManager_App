@@ -1,0 +1,26 @@
+meta {
+  name: Create Legal Case
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/legal
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "lease_id": 1,
+    "case_type": "مطالبه اجور معوقه",
+    "court_name": "دادگاه صلح نمونه",
+    "claimed_amount_toman": 10000000,
+    "status": "awaiting_branch",
+    "notes": "پرونده حقوقی نمونه"
+  }
+}

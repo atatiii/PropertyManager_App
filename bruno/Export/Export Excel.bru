@@ -1,0 +1,15 @@
+meta {
+  name: Export Excel
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/export/excel
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}

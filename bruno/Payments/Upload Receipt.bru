@@ -1,0 +1,19 @@
+meta {
+  name: Upload Receipt
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/payments/1/receipt
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:multipart-form {
+  file: @file(sample_receipt.pdf)
+}

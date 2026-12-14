@@ -1,0 +1,20 @@
+meta {
+  name: List Units
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/units
+  body: none
+  auth: bearer
+}
+
+params:query {
+  ~search: 101
+  ~complex: آفتاب
+}
+
+auth:bearer {
+  token: {{token}}
+}

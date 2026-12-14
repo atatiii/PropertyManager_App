@@ -1,0 +1,19 @@
+meta {
+  name: Upload Legal Document
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/legal/1/document
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:multipart-form {
+  file: @file(sample_legal.pdf)
+}

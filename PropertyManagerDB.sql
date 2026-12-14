@@ -105,11 +105,17 @@ BEGIN
         claimed_amount_toman            BIGINT        NOT NULL CONSTRAINT DF_lc_claimed DEFAULT (0),
         probable_damages_deposit_toman  BIGINT        NULL,
         status                          NVARCHAR(50)  NOT NULL,
+        document_file_path              NVARCHAR(500) NULL,
         notes                           NVARCHAR(MAX) NULL,
         created_at                      DATETIME2(0)  NOT NULL CONSTRAINT DF_lc_created_at DEFAULT (SYSDATETIME()),
         updated_at                      DATETIME2(0)  NOT NULL CONSTRAINT DF_lc_updated_at DEFAULT (SYSDATETIME()),
         CONSTRAINT FK_legal_cases_leases FOREIGN KEY (lease_id) REFERENCES dbo.leases(id)
     );
+END;
+
+IF COL_LENGTH(N'dbo.legal_cases', N'document_file_path') IS NULL
+BEGIN
+    ALTER TABLE dbo.legal_cases ADD document_file_path NVARCHAR(500) NULL;
 END;
 
 IF OBJECT_ID(N'dbo.municipal_fees', N'U') IS NULL

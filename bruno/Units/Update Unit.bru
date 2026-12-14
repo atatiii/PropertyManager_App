@@ -1,0 +1,21 @@
+meta {
+  name: Update Unit
+  type: http
+  seq: 4
+}
+
+patch {
+  url: {{baseUrl}}/api/units/1
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "notes": "یادداشت نمونه به‌روزرسانی شده"
+  }
+}

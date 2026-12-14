@@ -1,0 +1,19 @@
+meta {
+  name: Monthly Queue
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/payments/monthly-queue
+  body: none
+  auth: bearer
+}
+
+params:query {
+  ~jalali_month: آذر 1405
+}
+
+auth:bearer {
+  token: {{token}}
+}

@@ -1,0 +1,23 @@
+meta {
+  name: Update Payment
+  type: http
+  seq: 2
+}
+
+patch {
+  url: {{baseUrl}}/api/payments/1
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "status": "پرداخت‌شده",
+    "paid_date_jalali": "1405/09/15",
+    "notes": "ثبت نمونه پرداخت"
+  }
+}

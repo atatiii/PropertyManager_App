@@ -1,0 +1,23 @@
+meta {
+  name: Update Legal Case
+  type: http
+  seq: 3
+}
+
+patch {
+  url: {{baseUrl}}/api/legal/1
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "branch_number": "شعبه ۱ نمونه",
+    "case_number": "1405000000000000",
+    "notes": "به‌روزرسانی نمونه پرونده"
+  }
+}

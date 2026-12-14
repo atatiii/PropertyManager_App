@@ -1,0 +1,15 @@
+meta {
+  name: Download File
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/files/receipts/sample.pdf
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}

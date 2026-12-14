@@ -1,0 +1,27 @@
+meta {
+  name: Create Unit
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/units
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "complex_name": "مجتمع نمونه آفتاب",
+    "unit_number": "999",
+    "floor": "1",
+    "unit_type": "تجاری",
+    "area_sqm": 25.0,
+    "has_parking": false,
+    "notes": "واحد نمونه تستی"
+  }
+}
