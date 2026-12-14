@@ -1,0 +1,182 @@
+"""Offline unit and security tests (runnable without SQL Server)."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import os
+import re
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+import bcrypt
+import jwt
+from fastapi import HTTPException, UploadFile
+from fastapi.testclient import TestClient
+
+import main
+import routers.files as files_router
+import security
+from routers.payments import _compute_amounts
+
+STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+
+class OfflineSecurityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.client = TestClient(main.app)
+        cls.username = "ci_owner"
+        cls.password = "OfflineTestPass!2026"
+        cls.password_hash = bcrypt.hashpw(
+            cls.password.encode("utf-8"),
+            bcrypt.gensalt(rounds=4),
+        ).decode("utf-8")
+        cls.secret = "offline-test-jwt-secret-key-minimum-32-chars"
+
+    def setUp(self) -> None:
+        security.reset_rate_limiter()
+
+    def _env(self) -> dict[str, str]:
+        return {
+            "ADMIN_USERNAME": self.username,
+            "ADMIN_PASSWORD_HASH": self.password_hash,
+            "JWT_SECRET_KEY": self.secret,
+            "JWT_EXPIRE_HOURS": "12",
+        }
+
+    def test_bcrypt_password_and_owner_verification(self) -> None:
+        with patch.dict(os.environ, self._env()):
+            self.assertTrue(security.verify_password(self.password, self.password_hash))
+            self.assertFalse(security.verify_password("wrong", self.password_hash))
+            self.assertFalse(security.verify_password("", self.password_hash))
+            self.assertFalse(security.verify_password(self.password, "not-a-bcrypt-hash"))
+            self.assertTrue(security.verify_owner_credentials(self.username, self.password))
+            self.assertFalse(security.verify_owner_credentials("other_user", self.password))
+
+    def test_jwt_issuance_validation_and_expiry(self) -> None:
+        with patch.dict(os.environ, self._env()):
+            token, expires_in = security.create_access_token(self.username)
+            self.assertEqual(expires_in, 12 * 3600)
+
+            ok_res = self.client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+            self.assertEqual(ok_res.status_code, 200)
+            self.assertEqual(ok_res.json(), {"username": self.username})
+
+            # Missing header -> 401
+            self.assertEqual(self.client.get("/api/auth/me").status_code, 401)
+
+            # Tampered signature -> 401
+            bad_sig = jwt.encode(
+                {"sub": self.username, "exp": int((datetime.now(timezone.utc) + timedelta(hours=1)).timestamp())},
+                "wrong-secret-key-padded-to-at-least-32-bytes",
+                algorithm="HS256",
+            )
+            self.assertEqual(
+                self.client.get("/api/auth/me", headers={"Authorization": f"Bearer {bad_sig}"}).status_code,
+                401,
+            )
+
+            # Expired token -> 401
+            expired_tok = jwt.encode(
+                {"sub": self.username, "exp": int((datetime.now(timezone.utc) - timedelta(seconds=10)).timestamp())},
+                self.secret,
+                algorithm="HS256",
+            )
+            self.assertEqual(
+                self.client.get("/api/auth/me", headers={"Authorization": f"Bearer {expired_tok}"}).status_code,
+                401,
+            )
+
+    def test_login_per_ip_rate_limiting(self) -> None:
+        with patch.dict(os.environ, self._env()):
+            for _ in range(5):
+                res = self.client.post(
+                    "/api/auth/login",
+                    json={"username": self.username, "password": "bad-password"},
+                )
+                self.assertEqual(res.status_code, 401)
+
+            blocked = self.client.post(
+                "/api/auth/login",
+                json={"username": self.username, "password": self.password},
+            )
+            self.assertEqual(blocked.status_code, 429)
+
+    def test_payment_shortfall_calculation_rules(self) -> None:
+        self.assertEqual(_compute_amounts("پرداخت‌شده", 10_000_000, None, 0), (10_000_000, 0))
+        self.assertEqual(_compute_amounts("پرداخت‌ناقص", 10_000_000, 4_000_000, 0), (4_000_000, 6_000_000))
+        self.assertEqual(_compute_amounts("پرداخت‌ناقص", 10_000_000, 12_000_000, 0), (12_000_000, 0))
+        self.assertEqual(_compute_amounts("پرداخت‌نشده", 10_000_000, 5_000_000, 0), (0, 10_000_000))
+        self.assertEqual(_compute_amounts("در انتظار سررسید", 10_000_000, None, 0), (0, 0))
+        self.assertEqual(_compute_amounts("در انتظار تایید", 10_000_000, None, 0), (0, 0))
+        with self.assertRaises(HTTPException) as ctx:
+            _compute_amounts("نامعتبر", 10_000_000, None, 0)
+        self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_upload_validator_extensions_size_and_uuid(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch.object(files_router, "UPLOADS_ROOT", Path(tmpdir)):
+                bad_ext = UploadFile(filename="payload.exe", file=io.BytesIO(b"MZ"))
+                with self.assertRaises(HTTPException) as ctx_ext:
+                    asyncio.run(files_router.save_validated_upload(bad_ext, "receipts"))
+                self.assertEqual(ctx_ext.exception.status_code, 400)
+
+                empty_file = UploadFile(filename="empty.pdf", file=io.BytesIO(b""))
+                with self.assertRaises(HTTPException) as ctx_empty:
+                    asyncio.run(files_router.save_validated_upload(empty_file, "receipts"))
+                self.assertEqual(ctx_empty.exception.status_code, 400)
+
+                oversized = UploadFile(
+                    filename="huge.pdf",
+                    file=io.BytesIO(b"a" * (files_router.MAX_UPLOAD_BYTES + 1)),
+                )
+                with self.assertRaises(HTTPException) as ctx_size:
+                    asyncio.run(files_router.save_validated_upload(oversized, "receipts"))
+                self.assertEqual(ctx_size.exception.status_code, 413)
+
+                valid = UploadFile(filename="receipt.png", file=io.BytesIO(b"\x89PNG\r\n\x1a\nok"))
+                rel_path = asyncio.run(files_router.save_validated_upload(valid, "receipts"))
+                self.assertRegex(rel_path, r"^receipts/[0-9a-f]{32}\.png$")
+                self.assertTrue((Path(tmpdir) / rel_path).is_file())
+
+    def test_protected_file_vault_auth_category_and_traversal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            legal_dir = Path(tmpdir) / "legal"
+            legal_dir.mkdir(parents=True, exist_ok=True)
+            sample_pdf = legal_dir / "sample_doc.pdf"
+            sample_pdf.write_bytes(b"%PDF-1.4 sample")
+
+            with patch.dict(os.environ, self._env()), patch.object(files_router, "UPLOADS_ROOT", Path(tmpdir)):
+                token, _ = security.create_access_token(self.username)
+                headers = {"Authorization": f"Bearer {token}"}
+
+                self.assertEqual(self.client.get("/api/files/legal/sample_doc.pdf").status_code, 401)
+                self.assertEqual(
+                    self.client.get("/api/files/unknown/sample_doc.pdf", headers=headers).status_code,
+                    400,
+                )
+                self.assertIn(
+                    self.client.get("/api/files/legal/..%5C.env", headers=headers).status_code,
+                    (400, 404),
+                )
+                self.assertIn(
+                    self.client.get("/api/files/legal/..%2F.env", headers=headers).status_code,
+                    (400, 404),
+                )
+                ok = self.client.get("/api/files/legal/sample_doc.pdf", headers=headers)
+                self.assertEqual(ok.status_code, 200)
+                self.assertTrue(ok.content.startswith(b"%PDF-1.4"))
+
+    def test_xss_safe_dom_rendering_across_static_files(self) -> None:
+        unsafe_js = re.compile(r"\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write)\b")
+        for js_file in (STATIC_DIR / "js").rglob("*.js"):
+            cleaned = re.sub(r"//.*?$|/\*.*?\*/", "", js_file.read_text(encoding="utf-8"), flags=re.M | re.S)
+            self.assertIsNone(unsafe_js.search(cleaned), f"Unsafe DOM sink in {js_file}")
+
+
+if __name__ == "__main__":
+    unittest.main()

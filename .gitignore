@@ -8,4 +8,5 @@ uploads/
 local_private/
 TOOLS.md
 openspec/
+backups/
 *.bak

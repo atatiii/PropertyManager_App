@@ -282,7 +282,8 @@ class PropertyManagerAPITests(unittest.TestCase):
                 WHERE (TABLE_NAME = ? AND COLUMN_NAME IN (?, ?, ?))
                    OR (TABLE_NAME = ? AND COLUMN_NAME = ?)
                 """,
-                ("leases", "contract_type", "has_sarghofli", "daily_eviction_penalty_toman", "legal_cases", "probable_damages_refunded"),
+                ("leases", "contract_type", "has_sarghofli", "daily_eviction_penalty_toman",
+                 "legal_cases", "probable_damages_refunded"),
             )
             self.assertEqual(len(cols), 4)
             tables = db.fetch_all(

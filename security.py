@@ -128,8 +128,8 @@ def get_current_owner(
             _get_jwt_secret(),
             algorithms=[JWT_ALGORITHM],
         )
-    except jwt.PyJWTError:
-        raise unauthorized
+    except jwt.PyJWTError as err:
+        raise unauthorized from err
 
     subject = payload.get("sub")
     if not isinstance(subject, str) or not hmac.compare_digest(subject, get_admin_username()):

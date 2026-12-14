@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-offline-security:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install system and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unixodbc-dev
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Run Ruff lint checks
+        run: ruff check .
+
+      - name: Run offline unit, UI shell, and security tests
+        run: python -m unittest -v tests/test_ui_shell.py tests/test_offline_security.py
+
+      - name: Verify private directories and secrets are not tracked
+        run: |
+          python -c "
+          import subprocess, sys
+          tracked = subprocess.check_output(['git', 'ls-files'], text=True).splitlines()
+          forbidden_prefixes = ('.env', 'local_private/', 'data/', 'uploads/', 'backups/', 'TOOLS.md', 'openspec/')
+          leaks = [f for f in tracked if f == '.env' or f.startswith(forbidden_prefixes)]
+          if leaks:
+              print('Forbidden tracked files:', leaks)
+              sys.exit(1)
+          print('Repo hygiene passed:', len(tracked), 'tracked files checked.')
+          "

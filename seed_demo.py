@@ -51,7 +51,8 @@ def month_due_date(start_jalali: str, month_index: int, due_day: int) -> tuple[s
     total_m = (m - 1) + month_index
     target_y = y + (total_m // 12)
     target_m = (total_m % 12) + 1
-    max_day = 31 if target_m <= 6 else (30 if target_m <= 11 else (30 if jdatetime.date(target_y, 1, 1).isleap() else 29))
+    is_leap = jdatetime.date(target_y, 1, 1).isleap()
+    max_day = 31 if target_m <= 6 else (30 if target_m <= 11 else (30 if is_leap else 29))
     clamped_day = min(due_day, max_day)
     label = f"{PERSIAN_MONTHS[target_m - 1]} {target_y}"
     greg = jdatetime.date(target_y, target_m, clamped_day).togregorian()
@@ -369,7 +370,7 @@ def seed_demo() -> None:
             )
             tenant_id = int(cur.fetchone()[0])
 
-            l = item["lease"]
+            lease = item["lease"]
             cur.execute(
                 """
                 INSERT INTO dbo.leases (
@@ -385,33 +386,33 @@ def seed_demo() -> None:
                 (
                     unit_id,
                     tenant_id,
-                    l["start_date_jalali"],
-                    l["end_date_jalali"],
-                    jalali_to_gregorian(l["start_date_jalali"]),
-                    jalali_to_gregorian(l["end_date_jalali"]),
-                    l["due_day"],
-                    l["deposit_toman"],
-                    l["monthly_rent_toman"],
-                    l["prior_debt_toman"],
-                    l["status"],
-                    normalize_persian(l.get("contract_type", "رسمی / کدرهگیری")),
-                    1 if l.get("has_sarghofli", False) else 0,
-                    int(l.get("daily_eviction_penalty_toman", 0)),
+                    lease["start_date_jalali"],
+                    lease["end_date_jalali"],
+                    jalali_to_gregorian(lease["start_date_jalali"]),
+                    jalali_to_gregorian(lease["end_date_jalali"]),
+                    lease["due_day"],
+                    lease["deposit_toman"],
+                    lease["monthly_rent_toman"],
+                    lease["prior_debt_toman"],
+                    lease["status"],
+                    normalize_persian(lease.get("contract_type", "رسمی / کدرهگیری")),
+                    1 if lease.get("has_sarghofli", False) else 0,
+                    int(lease.get("daily_eviction_penalty_toman", 0)),
                     None,
-                    normalize_persian(l["notes"]),
+                    normalize_persian(lease["notes"]),
                 ),
             )
             lease_id = int(cur.fetchone()[0])
             lease_ids.append(lease_id)
-            if l["status"] == "legal":
+            if lease["status"] == "legal":
                 legal_lease_id = lease_id
 
-            rent = l["monthly_rent_toman"]
+            rent = lease["monthly_rent_toman"]
             partial_idx, partial_shortfall = item["partial_month"] if item["partial_month"] else (None, 0)
             unpaid_set = set(item["unpaid_months"])
 
             for m_idx in range(1, 13):
-                label, due_greg = month_due_date(l["start_date_jalali"], m_idx, l["due_day"])
+                label, due_greg = month_due_date(lease["start_date_jalali"], m_idx, lease["due_day"])
                 if m_idx <= item["paid_months"]:
                     status = "پرداخت‌شده"
                     paid = rent
@@ -484,9 +485,24 @@ def seed_demo() -> None:
             )
             legal_case_id = int(cur.fetchone()[0])
             demo_events = [
-                ("1405/08/10", "ارسال اظهارنامه", "ثبت اظهارنامه رسمی مطالبه اجاره", "ارسال از طریق دفتر خدمات الکترونیک قضایی"),
-                ("1405/08/12", "ابلاغ اظهارنامه (مبنای ماده ۵۲۲)", "ابلاغ قانونی به مخاطب", "مبنای محاسبه خسارت تاخیر تادیه"),
-                ("1405/08/20", "ثبت دادخواست", "ثبت دادخواست تخلیه و مطالبه اجور معوقه", "در انتظار ارجاع به شعبه"),
+                (
+                    "1405/08/10",
+                    "ارسال اظهارنامه",
+                    "ثبت اظهارنامه رسمی مطالبه اجاره",
+                    "ارسال از طریق دفتر خدمات الکترونیک قضایی",
+                ),
+                (
+                    "1405/08/12",
+                    "ابلاغ اظهارنامه (مبنای ماده ۵۲۲)",
+                    "ابلاغ قانونی به مخاطب",
+                    "مبنای محاسبه خسارت تاخیر تادیه",
+                ),
+                (
+                    "1405/08/20",
+                    "ثبت دادخواست",
+                    "ثبت دادخواست تخلیه و مطالبه اجور معوقه",
+                    "در انتظار ارجاع به شعبه",
+                ),
             ]
             for ev_date, ev_stage, ev_title, ev_notes in demo_events:
                 cur.execute(
@@ -496,12 +512,30 @@ def seed_demo() -> None:
                     )
                     VALUES (?, ?, ?, ?, ?)
                     """,
-                    (legal_case_id, ev_date, normalize_persian(ev_stage), normalize_persian(ev_title), normalize_persian(ev_notes)),
+                    (
+                        legal_case_id,
+                        ev_date,
+                        normalize_persian(ev_stage),
+                        normalize_persian(ev_title),
+                        normalize_persian(ev_notes),
+                    ),
                 )
 
         demo_notes = [
-            (unit_ids[2], lease_ids[2], "1405/09/05", "تماس", "تماس تلفنی با مستاجر برای یادآوری اجاره معوق؛ قول پرداخت تا پایان هفته."),
-            (unit_ids[5], lease_ids[5], "1405/08/14", "تذکر", "پیگیری تلفنی پس از ابلاغ اظهارنامه رسمی بدون پاسخ."),
+            (
+                unit_ids[2],
+                lease_ids[2],
+                "1405/09/05",
+                "تماس",
+                "تماس تلفنی با مستاجر برای یادآوری اجاره معوق؛ قول پرداخت تا پایان هفته.",
+            ),
+            (
+                unit_ids[5],
+                lease_ids[5],
+                "1405/08/14",
+                "تذکر",
+                "پیگیری تلفنی پس از ابلاغ اظهارنامه رسمی بدون پاسخ.",
+            ),
         ]
         for uid, lid, ndate, cat, content in demo_notes:
             cur.execute(

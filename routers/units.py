@@ -266,12 +266,12 @@ def create_unit(
         )
         new_id = int(cursor.fetchone()[0])
         conn.commit()
-    except pyodbc.IntegrityError:
+    except pyodbc.IntegrityError as err:
         conn.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A unit with this complex_name and unit_number already exists",
-        )
+        ) from err
     except Exception:
         conn.rollback()
         raise
@@ -305,12 +305,12 @@ def update_unit(
             text_columns=UNIT_TEXT_COLUMNS,
         )
         conn.commit()
-    except pyodbc.IntegrityError:
+    except pyodbc.IntegrityError as err:
         conn.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A unit with this complex_name and unit_number already exists",
-        )
+        ) from err
     except Exception:
         conn.rollback()
         raise

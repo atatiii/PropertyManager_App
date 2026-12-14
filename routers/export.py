@@ -6,10 +6,10 @@ import io
 from typing import Any
 
 import openpyxl
-from openpyxl.styles import Alignment, Font, PatternFill
 import pyodbc
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
+from openpyxl.styles import Alignment, Font, PatternFill
 
 import db
 from security import get_current_owner
@@ -45,8 +45,8 @@ def _style_sheet(ws: Any, headers: list[str], rows: list[list[Any]]) -> None:
         ws.column_dimensions[col[0].column_letter].width = min(max(max_len + 4, 14), 45)
 
 
-@router.get("/excel")
-def export_portfolio_excel(conn: pyodbc.Connection = Depends(db.get_db_dep)) -> StreamingResponse:
+def build_portfolio_workbook(conn: pyodbc.Connection) -> openpyxl.Workbook:
+    """Build the 4-sheet RTL Persian Excel portfolio workbook."""
     wb = openpyxl.Workbook()
 
     # 1. Summary sheet
@@ -59,7 +59,8 @@ def export_portfolio_excel(conn: pyodbc.Connection = Depends(db.get_db_dep)) -> 
             (SELECT COUNT(*) FROM dbo.units) AS total_units,
             (SELECT COUNT(*) FROM dbo.leases WHERE status IN (N'active', N'legal')) AS active_leases,
             COALESCE((SELECT SUM(deposit_toman) FROM dbo.leases WHERE status IN (N'active', N'legal')), 0) AS deposits,
-            COALESCE((SELECT SUM(monthly_rent_toman) FROM dbo.leases WHERE status IN (N'active', N'legal')), 0) AS monthly_rent,
+            COALESCE((SELECT SUM(monthly_rent_toman) FROM dbo.leases WHERE status IN (N'active', N'legal')), 0)
+                AS monthly_rent,
             COALESCE((SELECT SUM(prior_debt_toman) FROM dbo.leases WHERE status IN (N'active', N'legal')), 0)
               + COALESCE((
                     SELECT SUM(rp.shortfall_toman)
@@ -189,6 +190,12 @@ def export_portfolio_excel(conn: pyodbc.Connection = Depends(db.get_db_dep)) -> 
         ],
     )
 
+    return wb
+
+
+@router.get("/excel")
+def export_portfolio_excel(conn: pyodbc.Connection = Depends(db.get_db_dep)) -> StreamingResponse:
+    wb = build_portfolio_workbook(conn)
     buffer = io.BytesIO()
     wb.save(buffer)
     buffer.seek(0)

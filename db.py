@@ -84,7 +84,7 @@ def fetch_all(
     try:
         cursor.execute(sql, tuple(params))
         columns = [col[0] for col in cursor.description]
-        return [dict(zip(columns, row)) for row in cursor.fetchall()]
+        return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
     finally:
         cursor.close()
 
@@ -102,6 +102,6 @@ def fetch_one(
         if row is None:
             return None
         columns = [col[0] for col in cursor.description]
-        return dict(zip(columns, row))
+        return dict(zip(columns, row, strict=True))
     finally:
         cursor.close()
