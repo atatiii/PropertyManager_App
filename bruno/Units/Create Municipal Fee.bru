@@ -1,0 +1,25 @@
+meta {
+  name: Create Municipal Fee
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/api/units/1/municipal-fees
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "fee_type": "عوارض صنفی شهرداری",
+    "jalali_year": "1405",
+    "amount_toman": 1200000,
+    "status": "در انتظار پرداخت",
+    "notes": "فیش عوارض نمونه"
+  }
+}

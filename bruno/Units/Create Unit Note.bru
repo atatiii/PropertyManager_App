@@ -1,0 +1,23 @@
+meta {
+  name: Create Unit Note
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/api/units/1/notes
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "note_date_jalali": "1405/09/15",
+    "category": "تماس",
+    "content": "یادداشت پیگیری نمونه"
+  }
+}

@@ -24,6 +24,9 @@ LEASE_UPDATABLE_COLUMNS = {
     "deposit_toman",
     "monthly_rent_toman",
     "prior_debt_toman",
+    "contract_type",
+    "has_sarghofli",
+    "daily_eviction_penalty_toman",
 }
 
 
@@ -33,6 +36,9 @@ class LeaseUpdate(BaseModel):
     deposit_toman: int | None = Field(default=None, ge=0)
     monthly_rent_toman: int | None = Field(default=None, ge=0)
     prior_debt_toman: int | None = Field(default=None, ge=0)
+    contract_type: Literal["عادی با دو شاهد", "عادی بدون شاهد", "رسمی / کدرهگیری"] | None = None
+    has_sarghofli: bool | None = None
+    daily_eviction_penalty_toman: int | None = Field(default=None, ge=0)
 
 
 @router.get("/{lease_id}")
@@ -86,6 +92,8 @@ def update_lease(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lease not found")
 
     updates = payload.model_dump(exclude_unset=True)
+    if "has_sarghofli" in updates and updates["has_sarghofli"] is not None:
+        updates["has_sarghofli"] = 1 if updates["has_sarghofli"] else 0
     try:
         apply_partial_update(
             conn,
@@ -93,7 +101,7 @@ def update_lease(
             record_id=lease_id,
             updates=updates,
             allowed_columns=LEASE_UPDATABLE_COLUMNS,
-            text_columns={"notes", "status"},
+            text_columns={"notes", "status", "contract_type"},
         )
         conn.commit()
     except Exception:

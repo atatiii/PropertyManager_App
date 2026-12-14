@@ -1,0 +1,22 @@
+meta {
+  name: Update Municipal Fee
+  type: http
+  seq: 9
+}
+
+patch {
+  url: {{baseUrl}}/api/units/1/municipal-fees/1
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "status": "پرداخت‌شده",
+    "paid_date_jalali": "1405/09/15"
+  }
+}

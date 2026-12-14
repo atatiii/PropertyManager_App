@@ -55,6 +55,9 @@ BEGIN
         monthly_rent_toman    BIGINT        NOT NULL CONSTRAINT DF_leases_rent DEFAULT (0),
         prior_debt_toman      BIGINT        NOT NULL CONSTRAINT DF_leases_prior_debt DEFAULT (0),
         status                NVARCHAR(20)  NOT NULL CONSTRAINT DF_leases_status DEFAULT (N'active'),
+        contract_type         NVARCHAR(50)  NULL,
+        has_sarghofli         BIT           NOT NULL CONSTRAINT DF_leases_sarghofli DEFAULT (0),
+        daily_eviction_penalty_toman BIGINT NOT NULL CONSTRAINT DF_leases_penalty DEFAULT (0),
         contract_file_path    NVARCHAR(500) NULL,
         notes                 NVARCHAR(MAX) NULL,
         created_at            DATETIME2(0)  NOT NULL CONSTRAINT DF_leases_created_at DEFAULT (SYSDATETIME()),
@@ -65,6 +68,13 @@ BEGIN
         CONSTRAINT CK_leases_due_day CHECK (due_day BETWEEN 1 AND 31)
     );
 END;
+
+IF COL_LENGTH(N'dbo.leases', N'contract_type') IS NULL
+    ALTER TABLE dbo.leases ADD contract_type NVARCHAR(50) NULL;
+IF COL_LENGTH(N'dbo.leases', N'has_sarghofli') IS NULL
+    ALTER TABLE dbo.leases ADD has_sarghofli BIT NOT NULL CONSTRAINT DF_leases_sarghofli DEFAULT (0);
+IF COL_LENGTH(N'dbo.leases', N'daily_eviction_penalty_toman') IS NULL
+    ALTER TABLE dbo.leases ADD daily_eviction_penalty_toman BIGINT NOT NULL CONSTRAINT DF_leases_penalty DEFAULT (0);
 
 IF OBJECT_ID(N'dbo.rent_payments', N'U') IS NULL
 BEGIN
@@ -104,6 +114,7 @@ BEGIN
         case_number                     NVARCHAR(60)  NULL,
         claimed_amount_toman            BIGINT        NOT NULL CONSTRAINT DF_lc_claimed DEFAULT (0),
         probable_damages_deposit_toman  BIGINT        NULL,
+        probable_damages_refunded       BIT           NOT NULL CONSTRAINT DF_lc_refunded DEFAULT (0),
         status                          NVARCHAR(50)  NOT NULL,
         document_file_path              NVARCHAR(500) NULL,
         notes                           NVARCHAR(MAX) NULL,
@@ -114,8 +125,38 @@ BEGIN
 END;
 
 IF COL_LENGTH(N'dbo.legal_cases', N'document_file_path') IS NULL
-BEGIN
     ALTER TABLE dbo.legal_cases ADD document_file_path NVARCHAR(500) NULL;
+IF COL_LENGTH(N'dbo.legal_cases', N'probable_damages_refunded') IS NULL
+    ALTER TABLE dbo.legal_cases ADD probable_damages_refunded BIT NOT NULL CONSTRAINT DF_lc_refunded DEFAULT (0);
+
+IF OBJECT_ID(N'dbo.legal_events', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.legal_events (
+        id                  INT IDENTITY(1,1) PRIMARY KEY,
+        legal_case_id       INT           NOT NULL,
+        event_date_jalali   NVARCHAR(20)  NOT NULL,
+        stage               NVARCHAR(100) NOT NULL,
+        title               NVARCHAR(200) NOT NULL,
+        notes               NVARCHAR(MAX) NULL,
+        document_file_path  NVARCHAR(500) NULL,
+        created_at          DATETIME2(0)  NOT NULL CONSTRAINT DF_le_created_at DEFAULT (SYSDATETIME()),
+        CONSTRAINT FK_legal_events_cases FOREIGN KEY (legal_case_id) REFERENCES dbo.legal_cases(id) ON DELETE CASCADE
+    );
+END;
+
+IF OBJECT_ID(N'dbo.follow_up_notes', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.follow_up_notes (
+        id                INT IDENTITY(1,1) PRIMARY KEY,
+        unit_id           INT           NOT NULL,
+        lease_id          INT           NULL,
+        note_date_jalali  NVARCHAR(20)  NOT NULL,
+        category          NVARCHAR(50)  NOT NULL,
+        content           NVARCHAR(MAX) NOT NULL,
+        created_at        DATETIME2(0)  NOT NULL CONSTRAINT DF_fn_created_at DEFAULT (SYSDATETIME()),
+        CONSTRAINT FK_follow_up_notes_units  FOREIGN KEY (unit_id)  REFERENCES dbo.units(id),
+        CONSTRAINT FK_follow_up_notes_leases FOREIGN KEY (lease_id) REFERENCES dbo.leases(id)
+    );
 END;
 
 IF OBJECT_ID(N'dbo.municipal_fees', N'U') IS NULL

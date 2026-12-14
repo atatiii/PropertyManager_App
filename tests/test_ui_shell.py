@@ -40,10 +40,15 @@ class UIShellTests(unittest.TestCase):
             "/static/css/base.css",
             "/static/css/layout.css",
             "/static/css/components.css",
+            "/static/css/print.css",
             "/static/fonts/Vazirmatn-Variable.woff2",
             "/static/js/app.js",
             "/static/js/api.js",
             "/static/js/dom.js",
+            "/static/js/calculator.js",
+            "/static/js/statement.js",
+            "/static/js/views/legal.js",
+            "/static/js/views/calculator.js",
         ):
             res = self.client.get(asset)
             self.assertEqual(res.status_code, 200, f"Expected 200 for {asset}, got {res.status_code}")

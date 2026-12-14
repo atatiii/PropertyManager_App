@@ -60,9 +60,11 @@ class PropertyManagerAPITests(unittest.TestCase):
             "/api/dashboard/summary",
             "/api/files/legal/test.pdf",
             "/api/units",
+            "/api/units/1/notes",
             "/api/payments/monthly-queue",
             "/api/payments/grid",
             "/api/legal",
+            "/api/legal/1/events",
             "/api/export/excel",
         ):
             res = self.client.get(path)
@@ -256,6 +258,186 @@ class PropertyManagerAPITests(unittest.TestCase):
                         )
                     if created_unit_id is not None:
                         cur.execute("DELETE FROM dbo.units WHERE id = ?", (created_unit_id,))
+                    cur.close()
+                for up_path in uploaded_paths:
+                    if up_path.is_file():
+                        up_path.unlink()
+
+    def test_08_phase4_schema_and_endpoints(self) -> None:
+        created_event_id: int | None = None
+        created_note_id: int | None = None
+        created_fee_id: int | None = None
+        uploaded_paths: list[Path] = []
+        orig_case: dict | None = None
+        orig_lease: dict | None = None
+        case_id: int | None = None
+        unit_id: int | None = None
+
+        with db.get_db() as conn:
+            cols = db.fetch_all(
+                conn,
+                """
+                SELECT TABLE_NAME, COLUMN_NAME
+                FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE (TABLE_NAME = ? AND COLUMN_NAME IN (?, ?, ?))
+                   OR (TABLE_NAME = ? AND COLUMN_NAME = ?)
+                """,
+                ("leases", "contract_type", "has_sarghofli", "daily_eviction_penalty_toman", "legal_cases", "probable_damages_refunded"),
+            )
+            self.assertEqual(len(cols), 4)
+            tables = db.fetch_all(
+                conn,
+                "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME IN (?, ?)",
+                ("legal_events", "follow_up_notes"),
+            )
+            self.assertEqual(len(tables), 2)
+
+            orig_case = db.fetch_one(conn, "SELECT TOP 1 * FROM dbo.legal_cases ORDER BY id ASC")
+            orig_unit = db.fetch_one(conn, "SELECT TOP 1 * FROM dbo.units ORDER BY id ASC")
+            orig_lease = db.fetch_one(conn, "SELECT TOP 1 * FROM dbo.leases ORDER BY id ASC")
+        self.assertIsNotNone(orig_case)
+        self.assertIsNotNone(orig_unit)
+        self.assertIsNotNone(orig_lease)
+        case_id = orig_case["id"]
+        unit_id = orig_unit["id"]
+        lease_id = orig_lease["id"]
+
+        with patch.dict(os.environ, self._auth_env()):
+            headers = self._get_auth_headers()
+            try:
+                # 1. Lease legal metadata patch
+                l_res = self.client.patch(
+                    f"/api/leases/{lease_id}",
+                    headers=headers,
+                    json={
+                        "contract_type": "عادی با دو شاهد",
+                        "has_sarghofli": False,
+                        "daily_eviction_penalty_toman": 500000,
+                    },
+                )
+                self.assertEqual(l_res.status_code, 200)
+                self.assertEqual(l_res.json()["contract_type"], "عادی با دو شاهد")
+                self.assertEqual(l_res.json()["daily_eviction_penalty_toman"], 500000)
+
+                # 2. Legal case probable_damages_refunded toggle + enriched GET /api/legal
+                c_res = self.client.patch(
+                    f"/api/legal/{case_id}",
+                    headers=headers,
+                    json={"probable_damages_refunded": True},
+                )
+                self.assertEqual(c_res.status_code, 200)
+                self.assertTrue(bool(c_res.json()["probable_damages_refunded"]))
+
+                legal_list = self.client.get("/api/legal", headers=headers).json()
+                self.assertIn("contract_type", legal_list[0])
+                self.assertIn("events_count", legal_list[0])
+
+                # 3. Legal events CRUD + optional PDF attachment
+                ev_post = self.client.post(
+                    f"/api/legal/{case_id}/events",
+                    headers=headers,
+                    data={
+                        "event_date_jalali": "1405/09/15",
+                        "stage": "ثبت دادخواست",
+                        "title": "رویداد تستی دادخواست",
+                        "notes": "توضیح تستی",
+                    },
+                    files={"file": ("order.pdf", b"%PDF-1.4 test", "application/pdf")},
+                )
+                self.assertEqual(ev_post.status_code, 201)
+                created_event_id = ev_post.json()["id"]
+                rel_pdf = ev_post.json()["document_file_path"]
+                self.assertTrue(rel_pdf.startswith("legal/"))
+                uploaded_paths.append(Path(__file__).resolve().parent.parent / "uploads" / rel_pdf)
+
+                ev_list = self.client.get(f"/api/legal/{case_id}/events", headers=headers)
+                self.assertEqual(ev_list.status_code, 200)
+                self.assertTrue(any(e["id"] == created_event_id for e in ev_list.json()))
+
+                ev_del = self.client.delete(f"/api/legal/{case_id}/events/{created_event_id}", headers=headers)
+                self.assertEqual(ev_del.status_code, 200)
+                created_event_id = None
+
+                # 4. Unit follow-up notes CRUD
+                n_post = self.client.post(
+                    f"/api/units/{unit_id}/notes",
+                    headers=headers,
+                    json={
+                        "note_date_jalali": "1405/09/15",
+                        "category": "تماس",
+                        "content": "گزارش تستی تماس",
+                    },
+                )
+                self.assertEqual(n_post.status_code, 201)
+                created_note_id = n_post.json()["id"]
+
+                n_list = self.client.get(f"/api/units/{unit_id}/notes", headers=headers)
+                self.assertEqual(n_list.status_code, 200)
+                self.assertTrue(any(n["id"] == created_note_id for n in n_list.json()))
+
+                u_detail = self.client.get(f"/api/units/{unit_id}", headers=headers).json()
+                self.assertIn("follow_up_notes", u_detail)
+
+                n_del = self.client.delete(f"/api/units/{unit_id}/notes/{created_note_id}", headers=headers)
+                self.assertEqual(n_del.status_code, 200)
+                created_note_id = None
+
+                # 5. Municipal fees CRUD
+                f_post = self.client.post(
+                    f"/api/units/{unit_id}/municipal-fees",
+                    headers=headers,
+                    json={
+                        "fee_type": "عوارض تستی",
+                        "jalali_year": "1405",
+                        "amount_toman": 500000,
+                        "status": "در انتظار پرداخت",
+                    },
+                )
+                self.assertEqual(f_post.status_code, 201)
+                created_fee_id = f_post.json()["id"]
+
+                f_patch = self.client.patch(
+                    f"/api/units/{unit_id}/municipal-fees/{created_fee_id}",
+                    headers=headers,
+                    json={"status": "پرداخت‌شده"},
+                )
+                self.assertEqual(f_patch.status_code, 200)
+                self.assertEqual(f_patch.json()["status"], "پرداخت‌شده")
+
+                f_del = self.client.delete(
+                    f"/api/units/{unit_id}/municipal-fees/{created_fee_id}",
+                    headers=headers,
+                )
+                self.assertEqual(f_del.status_code, 200)
+                created_fee_id = None
+            finally:
+                with db.get_db() as conn:
+                    cur = conn.cursor()
+                    if created_event_id is not None and case_id is not None:
+                        cur.execute("DELETE FROM dbo.legal_events WHERE id = ?", (created_event_id,))
+                    if created_note_id is not None:
+                        cur.execute("DELETE FROM dbo.follow_up_notes WHERE id = ?", (created_note_id,))
+                    if created_fee_id is not None:
+                        cur.execute("DELETE FROM dbo.municipal_fees WHERE id = ?", (created_fee_id,))
+                    if orig_case is not None:
+                        cur.execute(
+                            "UPDATE dbo.legal_cases SET probable_damages_refunded = ? WHERE id = ?",
+                            (1 if orig_case.get("probable_damages_refunded") else 0, orig_case["id"]),
+                        )
+                    if orig_lease is not None:
+                        cur.execute(
+                            """
+                            UPDATE dbo.leases
+                            SET contract_type = ?, has_sarghofli = ?, daily_eviction_penalty_toman = ?
+                            WHERE id = ?
+                            """,
+                            (
+                                orig_lease.get("contract_type"),
+                                1 if orig_lease.get("has_sarghofli") else 0,
+                                orig_lease.get("daily_eviction_penalty_toman", 0),
+                                orig_lease["id"],
+                            ),
+                        )
                     cur.close()
                 for up_path in uploaded_paths:
                     if up_path.is_file():

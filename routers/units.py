@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import pyodbc
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -208,6 +208,17 @@ def get_unit_detail(
         (unit_id,),
     )
 
+    follow_up_notes = db.fetch_all(
+        conn,
+        """
+        SELECT *
+        FROM dbo.follow_up_notes
+        WHERE unit_id = ?
+        ORDER BY note_date_jalali DESC, id DESC
+        """,
+        (unit_id,),
+    )
+
     return {
         "unit": unit,
         "active_lease": active_lease,
@@ -215,6 +226,7 @@ def get_unit_detail(
         "rent_payments": rent_payments,
         "municipal_fees": municipal_fees,
         "legal_cases": legal_cases,
+        "follow_up_notes": follow_up_notes,
     }
 
 
@@ -304,3 +316,234 @@ def update_unit(
         raise
 
     return db.fetch_one(conn, "SELECT * FROM dbo.units WHERE id = ?", (unit_id,)) or {}
+
+
+class FollowUpNoteCreate(BaseModel):
+    lease_id: int | None = None
+    note_date_jalali: str = Field(..., min_length=1, max_length=20)
+    category: Literal["تماس", "پیام", "بازدید", "تذکر", "سایر"]
+    content: str = Field(..., min_length=1)
+
+
+class MunicipalFeeCreate(BaseModel):
+    fee_type: str = Field(..., min_length=1, max_length=100)
+    jalali_year: str = Field(..., min_length=1, max_length=30)
+    amount_toman: int = Field(..., ge=0)
+    status: str = Field(default="در انتظار پرداخت", min_length=1, max_length=50)
+    paid_date_jalali: str | None = Field(default=None, max_length=20)
+    notes: str | None = None
+
+
+class MunicipalFeeUpdate(BaseModel):
+    fee_type: str | None = Field(default=None, min_length=1, max_length=100)
+    jalali_year: str | None = Field(default=None, min_length=1, max_length=30)
+    amount_toman: int | None = Field(default=None, ge=0)
+    status: str | None = Field(default=None, min_length=1, max_length=50)
+    paid_date_jalali: str | None = Field(default=None, max_length=20)
+    notes: str | None = None
+
+
+FEE_UPDATABLE_COLUMNS = {"fee_type", "jalali_year", "amount_toman", "status", "paid_date_jalali", "notes"}
+FEE_TEXT_COLUMNS = {"fee_type", "jalali_year", "status", "paid_date_jalali", "notes"}
+
+
+@router.get("/{unit_id}/notes")
+def list_unit_notes(
+    unit_id: int,
+    conn: pyodbc.Connection = Depends(db.get_db_dep),
+) -> list[dict[str, Any]]:
+    existing = db.fetch_one(conn, "SELECT id FROM dbo.units WHERE id = ?", (unit_id,))
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unit not found")
+    return db.fetch_all(
+        conn,
+        """
+        SELECT *
+        FROM dbo.follow_up_notes
+        WHERE unit_id = ?
+        ORDER BY note_date_jalali DESC, id DESC
+        """,
+        (unit_id,),
+    )
+
+
+@router.post("/{unit_id}/notes", status_code=status.HTTP_201_CREATED)
+def create_unit_note(
+    unit_id: int,
+    payload: FollowUpNoteCreate,
+    conn: pyodbc.Connection = Depends(db.get_db_dep),
+) -> dict[str, Any]:
+    existing = db.fetch_one(conn, "SELECT id FROM dbo.units WHERE id = ?", (unit_id,))
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unit not found")
+
+    if payload.lease_id is not None:
+        lease = db.fetch_one(
+            conn,
+            "SELECT id FROM dbo.leases WHERE id = ? AND unit_id = ?",
+            (payload.lease_id, unit_id),
+        )
+        if lease is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lease not found for unit")
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """
+            INSERT INTO dbo.follow_up_notes (
+                unit_id, lease_id, note_date_jalali, category, content
+            )
+            OUTPUT INSERTED.id
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                unit_id,
+                payload.lease_id,
+                normalize_persian(payload.note_date_jalali),
+                normalize_persian(payload.category),
+                normalize_persian(payload.content),
+            ),
+        )
+        new_id = int(cursor.fetchone()[0])
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cursor.close()
+
+    return db.fetch_one(conn, "SELECT * FROM dbo.follow_up_notes WHERE id = ?", (new_id,)) or {}
+
+
+@router.delete("/{unit_id}/notes/{note_id}")
+def delete_unit_note(
+    unit_id: int,
+    note_id: int,
+    conn: pyodbc.Connection = Depends(db.get_db_dep),
+) -> dict[str, Any]:
+    existing = db.fetch_one(
+        conn,
+        "SELECT id FROM dbo.follow_up_notes WHERE id = ? AND unit_id = ?",
+        (note_id, unit_id),
+    )
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Follow-up note not found")
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "DELETE FROM dbo.follow_up_notes WHERE id = ? AND unit_id = ?",
+            (note_id, unit_id),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cursor.close()
+
+    return {"deleted": True, "note_id": note_id}
+
+
+@router.post("/{unit_id}/municipal-fees", status_code=status.HTTP_201_CREATED)
+def create_municipal_fee(
+    unit_id: int,
+    payload: MunicipalFeeCreate,
+    conn: pyodbc.Connection = Depends(db.get_db_dep),
+) -> dict[str, Any]:
+    existing = db.fetch_one(conn, "SELECT id FROM dbo.units WHERE id = ?", (unit_id,))
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unit not found")
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """
+            INSERT INTO dbo.municipal_fees (
+                unit_id, fee_type, jalali_year, amount_toman, status, paid_date_jalali, notes
+            )
+            OUTPUT INSERTED.id
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                unit_id,
+                normalize_persian(payload.fee_type),
+                normalize_persian(payload.jalali_year),
+                payload.amount_toman,
+                normalize_persian(payload.status),
+                normalize_persian(payload.paid_date_jalali),
+                normalize_persian(payload.notes),
+            ),
+        )
+        new_id = int(cursor.fetchone()[0])
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cursor.close()
+
+    return db.fetch_one(conn, "SELECT * FROM dbo.municipal_fees WHERE id = ?", (new_id,)) or {}
+
+
+@router.patch("/{unit_id}/municipal-fees/{fee_id}")
+def update_municipal_fee(
+    unit_id: int,
+    fee_id: int,
+    payload: MunicipalFeeUpdate,
+    conn: pyodbc.Connection = Depends(db.get_db_dep),
+) -> dict[str, Any]:
+    existing = db.fetch_one(
+        conn,
+        "SELECT id FROM dbo.municipal_fees WHERE id = ? AND unit_id = ?",
+        (fee_id, unit_id),
+    )
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Municipal fee not found")
+
+    updates = payload.model_dump(exclude_unset=True)
+    try:
+        apply_partial_update(
+            conn,
+            table_name="municipal_fees",
+            record_id=fee_id,
+            updates=updates,
+            allowed_columns=FEE_UPDATABLE_COLUMNS,
+            text_columns=FEE_TEXT_COLUMNS,
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+    return db.fetch_one(conn, "SELECT * FROM dbo.municipal_fees WHERE id = ?", (fee_id,)) or {}
+
+
+@router.delete("/{unit_id}/municipal-fees/{fee_id}")
+def delete_municipal_fee(
+    unit_id: int,
+    fee_id: int,
+    conn: pyodbc.Connection = Depends(db.get_db_dep),
+) -> dict[str, Any]:
+    existing = db.fetch_one(
+        conn,
+        "SELECT id FROM dbo.municipal_fees WHERE id = ? AND unit_id = ?",
+        (fee_id, unit_id),
+    )
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Municipal fee not found")
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "DELETE FROM dbo.municipal_fees WHERE id = ? AND unit_id = ?",
+            (fee_id, unit_id),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cursor.close()
+
+    return {"deleted": True, "fee_id": fee_id}

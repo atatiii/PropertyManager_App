@@ -11,6 +11,8 @@ import {
 import { bus, resetState, state } from './state.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderGrid } from './views/grid.js';
+import { renderLegal } from './views/legal.js';
+import { renderCalculator } from './views/calculator.js';
 import { renderQueue } from './views/queue.js';
 
 const root = document.getElementById('app');
@@ -19,6 +21,8 @@ const ROUTES = [
   { id: 'dashboard', label: 'داشبورد و واحدها', render: renderDashboard },
   { id: 'queue', label: 'صف وصول ماهانه', render: renderQueue },
   { id: 'grid', label: 'جدول ۱۲ ماهه اجاره', render: renderGrid },
+  { id: 'legal', label: 'پرونده‌های قضایی', render: renderLegal },
+  { id: 'calculator', label: 'ماشین‌حساب تمدید', render: renderCalculator },
 ];
 
 let authed = false;

@@ -281,6 +281,9 @@ DEMO_RECORDS: list[dict[str, Any]] = [
             "monthly_rent_toman": 6000000,
             "prior_debt_toman": 0,
             "status": "legal",
+            "contract_type": "عادی با دو شاهد",
+            "has_sarghofli": False,
+            "daily_eviction_penalty_toman": 500000,
             "notes": "پرونده مطالبه اجور معوقه در جریان است",
         },
         "paid_months": 4,
@@ -291,7 +294,16 @@ DEMO_RECORDS: list[dict[str, Any]] = [
 
 
 def reset_tables(cursor: Any) -> None:
-    for table in ("rent_payments", "legal_cases", "municipal_fees", "leases", "tenants", "units"):
+    for table in (
+        "follow_up_notes",
+        "legal_events",
+        "rent_payments",
+        "legal_cases",
+        "municipal_fees",
+        "leases",
+        "tenants",
+        "units",
+    ):
         cursor.execute(f"DELETE FROM dbo.{table};")
         cursor.execute(f"DBCC CHECKIDENT ('dbo.{table}', RESEED, 0);")
 
@@ -306,6 +318,7 @@ def seed_demo() -> None:
 
         legal_lease_id: int | None = None
         unit_ids: list[int] = []
+        lease_ids: list[int] = []
 
         for item in DEMO_RECORDS:
             u = item["unit"]
@@ -363,10 +376,11 @@ def seed_demo() -> None:
                     unit_id, tenant_id, start_date_jalali, end_date_jalali,
                     start_date_gregorian, end_date_gregorian, due_day,
                     deposit_toman, monthly_rent_toman, prior_debt_toman,
-                    status, contract_file_path, notes
+                    status, contract_type, has_sarghofli, daily_eviction_penalty_toman,
+                    contract_file_path, notes
                 )
                 OUTPUT INSERTED.id
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     unit_id,
@@ -380,11 +394,15 @@ def seed_demo() -> None:
                     l["monthly_rent_toman"],
                     l["prior_debt_toman"],
                     l["status"],
+                    normalize_persian(l.get("contract_type", "رسمی / کدرهگیری")),
+                    1 if l.get("has_sarghofli", False) else 0,
+                    int(l.get("daily_eviction_penalty_toman", 0)),
                     None,
                     normalize_persian(l["notes"]),
                 ),
             )
             lease_id = int(cur.fetchone()[0])
+            lease_ids.append(lease_id)
             if l["status"] == "legal":
                 legal_lease_id = lease_id
 
@@ -442,9 +460,10 @@ def seed_demo() -> None:
                     lease_id, case_type, notice_number, notice_date_jalali,
                     notice_served_date_jalali, lawsuit_tracking_code, court_name,
                     branch_number, case_number, claimed_amount_toman,
-                    probable_damages_deposit_toman, status, notes
+                    probable_damages_deposit_toman, probable_damages_refunded, status, notes
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                OUTPUT INSERTED.id
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     legal_lease_id,
@@ -458,9 +477,39 @@ def seed_demo() -> None:
                     None,
                     30000000,
                     3000000,
+                    0,
                     "awaiting_branch",
                     normalize_persian("پرونده نمونه جهت تست بخش حقوقی و پیگیری تامین خواسته"),
                 ),
+            )
+            legal_case_id = int(cur.fetchone()[0])
+            demo_events = [
+                ("1405/08/10", "ارسال اظهارنامه", "ثبت اظهارنامه رسمی مطالبه اجاره", "ارسال از طریق دفتر خدمات الکترونیک قضایی"),
+                ("1405/08/12", "ابلاغ اظهارنامه (مبنای ماده ۵۲۲)", "ابلاغ قانونی به مخاطب", "مبنای محاسبه خسارت تاخیر تادیه"),
+                ("1405/08/20", "ثبت دادخواست", "ثبت دادخواست تخلیه و مطالبه اجور معوقه", "در انتظار ارجاع به شعبه"),
+            ]
+            for ev_date, ev_stage, ev_title, ev_notes in demo_events:
+                cur.execute(
+                    """
+                    INSERT INTO dbo.legal_events (
+                        legal_case_id, event_date_jalali, stage, title, notes
+                    )
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (legal_case_id, ev_date, normalize_persian(ev_stage), normalize_persian(ev_title), normalize_persian(ev_notes)),
+                )
+
+        demo_notes = [
+            (unit_ids[2], lease_ids[2], "1405/09/05", "تماس", "تماس تلفنی با مستاجر برای یادآوری اجاره معوق؛ قول پرداخت تا پایان هفته."),
+            (unit_ids[5], lease_ids[5], "1405/08/14", "تذکر", "پیگیری تلفنی پس از ابلاغ اظهارنامه رسمی بدون پاسخ."),
+        ]
+        for uid, lid, ndate, cat, content in demo_notes:
+            cur.execute(
+                """
+                INSERT INTO dbo.follow_up_notes (unit_id, lease_id, note_date_jalali, category, content)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (uid, lid, ndate, normalize_persian(cat), normalize_persian(content)),
             )
 
         sample_fees = [

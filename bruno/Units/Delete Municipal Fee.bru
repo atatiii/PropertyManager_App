@@ -1,0 +1,15 @@
+meta {
+  name: Delete Municipal Fee
+  type: http
+  seq: 10
+}
+
+delete {
+  url: {{baseUrl}}/api/units/1/municipal-fees/1
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}

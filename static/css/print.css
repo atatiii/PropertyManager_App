@@ -1,0 +1,110 @@
+/* Formal black-and-white RTL Persian statement for @media print */
+#print-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  #app,
+  #toasts,
+  .backdrop {
+    display: none !important;
+  }
+
+  body {
+    background: #fff !important;
+    color: #000 !important;
+    font-family: "Vazirmatn", Tahoma, "Segoe UI", sans-serif !important;
+    font-size: 12px !important;
+    line-height: 1.6 !important;
+  }
+
+  #print-sheet {
+    display: block !important;
+    direction: rtl;
+    color: #000;
+    background: #fff;
+  }
+
+  .stmt-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    border-bottom: 2px solid #000;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+
+  .stmt-title {
+    font-size: 18px;
+    font-weight: 800;
+  }
+
+  .stmt-meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 18px;
+    border: 1px solid #333;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+  }
+
+  .stmt-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 14px;
+  }
+
+  .stmt-table th,
+  .stmt-table td {
+    border: 1px solid #333;
+    padding: 5px 8px;
+    text-align: right;
+    color: #000 !important;
+    background: transparent !important;
+  }
+
+  .stmt-table th {
+    background: #f1f5f9 !important;
+    font-weight: 700;
+  }
+
+  .stmt-table td.num,
+  .stmt-table th.num {
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stmt-totals {
+    display: grid;
+    gap: 4px;
+    border: 1.5px solid #000;
+    padding: 10px 12px;
+    margin-bottom: 18px;
+  }
+
+  .stmt-totals-row {
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .stmt-totals-grand {
+    border-top: 1px solid #000;
+    padding-top: 6px;
+    margin-top: 4px;
+    font-weight: 800;
+    font-size: 14px;
+  }
+
+  .stmt-footer {
+    margin-top: 20px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #333;
+  }
+}

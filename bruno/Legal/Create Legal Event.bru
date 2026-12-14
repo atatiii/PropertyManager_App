@@ -1,0 +1,22 @@
+meta {
+  name: Create Legal Event
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/api/legal/1/events
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:multipart-form {
+  event_date_jalali: 1405/09/10
+  stage: ثبت دادخواست
+  title: ثبت دادخواست نمونه
+  notes: یادداشت رویداد نمونه
+}

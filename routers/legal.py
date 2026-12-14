@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pyodbc
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
 import db
@@ -30,6 +30,7 @@ LEGAL_UPDATABLE_COLUMNS = {
     "case_number",
     "claimed_amount_toman",
     "probable_damages_deposit_toman",
+    "probable_damages_refunded",
     "status",
     "notes",
 }
@@ -37,6 +38,7 @@ LEGAL_UPDATABLE_COLUMNS = {
 LEGAL_TEXT_COLUMNS = LEGAL_UPDATABLE_COLUMNS - {
     "claimed_amount_toman",
     "probable_damages_deposit_toman",
+    "probable_damages_refunded",
 }
 
 
@@ -67,6 +69,7 @@ class LegalCaseUpdate(BaseModel):
     case_number: str | None = Field(default=None, max_length=60)
     claimed_amount_toman: int | None = Field(default=None, ge=0)
     probable_damages_deposit_toman: int | None = Field(default=None, ge=0)
+    probable_damages_refunded: bool | None = None
     status: str | None = Field(default=None, min_length=1, max_length=50)
     notes: str | None = None
 
@@ -85,7 +88,11 @@ def list_legal_cases(conn: pyodbc.Connection = Depends(db.get_db_dep)) -> list[d
             t.full_name AS tenant_name,
             t.phone AS tenant_phone,
             l.status AS lease_status,
-            l.monthly_rent_toman
+            l.monthly_rent_toman,
+            l.contract_type,
+            l.has_sarghofli,
+            l.daily_eviction_penalty_toman,
+            (SELECT COUNT(*) FROM dbo.legal_events le WHERE le.legal_case_id = lc.id) AS events_count
         FROM dbo.legal_cases lc
         JOIN dbo.leases l ON l.id = lc.lease_id
         JOIN dbo.units u ON u.id = l.unit_id
@@ -155,6 +162,8 @@ def update_legal_case(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Legal case not found")
 
     updates = payload.model_dump(exclude_unset=True)
+    if "probable_damages_refunded" in updates and updates["probable_damages_refunded"] is not None:
+        updates["probable_damages_refunded"] = 1 if updates["probable_damages_refunded"] else 0
     try:
         apply_partial_update(
             conn,
@@ -203,3 +212,101 @@ async def upload_legal_document(
         cursor.close()
 
     return {"case_id": case_id, "document_file_path": rel_path}
+
+
+@router.get("/{case_id}/events")
+def list_legal_events(
+    case_id: int,
+    conn: pyodbc.Connection = Depends(db.get_db_dep),
+) -> list[dict[str, Any]]:
+    existing = db.fetch_one(conn, "SELECT id FROM dbo.legal_cases WHERE id = ?", (case_id,))
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Legal case not found")
+    return db.fetch_all(
+        conn,
+        """
+        SELECT *
+        FROM dbo.legal_events
+        WHERE legal_case_id = ?
+        ORDER BY event_date_jalali ASC, id ASC
+        """,
+        (case_id,),
+    )
+
+
+@router.post("/{case_id}/events", status_code=status.HTTP_201_CREATED)
+async def create_legal_event(
+    case_id: int,
+    event_date_jalali: str = Form(..., min_length=1, max_length=20),
+    stage: str = Form(..., min_length=1, max_length=100),
+    title: str = Form(..., min_length=1, max_length=200),
+    notes: str | None = Form(default=None),
+    file: UploadFile | None = File(default=None),
+    conn: pyodbc.Connection = Depends(db.get_db_dep),
+) -> dict[str, Any]:
+    existing = db.fetch_one(conn, "SELECT id FROM dbo.legal_cases WHERE id = ?", (case_id,))
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Legal case not found")
+
+    rel_path: str | None = None
+    if file is not None and file.filename:
+        rel_path = await save_validated_upload(file, category="legal", allowed_extensions={".pdf"})
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """
+            INSERT INTO dbo.legal_events (
+                legal_case_id, event_date_jalali, stage, title, notes, document_file_path
+            )
+            OUTPUT INSERTED.id
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                case_id,
+                normalize_persian(event_date_jalali),
+                normalize_persian(stage),
+                normalize_persian(title),
+                normalize_persian(notes),
+                rel_path,
+            ),
+        )
+        new_id = int(cursor.fetchone()[0])
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cursor.close()
+
+    return db.fetch_one(conn, "SELECT * FROM dbo.legal_events WHERE id = ?", (new_id,)) or {}
+
+
+@router.delete("/{case_id}/events/{event_id}")
+def delete_legal_event(
+    case_id: int,
+    event_id: int,
+    conn: pyodbc.Connection = Depends(db.get_db_dep),
+) -> dict[str, Any]:
+    existing = db.fetch_one(
+        conn,
+        "SELECT id FROM dbo.legal_events WHERE id = ? AND legal_case_id = ?",
+        (event_id, case_id),
+    )
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Legal event not found")
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "DELETE FROM dbo.legal_events WHERE id = ? AND legal_case_id = ?",
+            (event_id, case_id),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cursor.close()
+
+    return {"deleted": True, "event_id": event_id}

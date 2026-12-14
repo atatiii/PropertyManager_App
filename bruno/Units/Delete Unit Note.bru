@@ -1,0 +1,15 @@
+meta {
+  name: Delete Unit Note
+  type: http
+  seq: 7
+}
+
+delete {
+  url: {{baseUrl}}/api/units/1/notes/1
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
