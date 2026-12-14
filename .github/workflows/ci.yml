@@ -12,10 +12,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
@@ -37,8 +37,12 @@ jobs:
           python -c "
           import subprocess, sys
           tracked = subprocess.check_output(['git', 'ls-files'], text=True).splitlines()
-          forbidden_prefixes = ('.env', 'local_private/', 'data/', 'uploads/', 'backups/', 'TOOLS.md', 'openspec/')
-          leaks = [f for f in tracked if f == '.env' or f.startswith(forbidden_prefixes)]
+          allowed = {'.env.example'}
+          forbidden_prefixes = ('.env.', 'local_private/', 'data/', 'uploads/', 'backups/', 'TOOLS.md', 'openspec/')
+          leaks = [
+              f for f in tracked
+              if f not in allowed and (f == '.env' or f.startswith(forbidden_prefixes))
+          ]
           if leaks:
               print('Forbidden tracked files:', leaks)
               sys.exit(1)
