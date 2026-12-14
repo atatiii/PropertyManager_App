@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "name": "PropertyManager_App",
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git"
+  ]
+}

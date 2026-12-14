@@ -1,0 +1,11 @@
+venv/
+.env
+repomix-output.xml
+__pycache__/
+*.pyc
+data/
+uploads/
+local_private/
+TOOLS.md
+openspec/
+*.bak
