@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 import db
-from routers import auth, dashboard, export, files, leases, legal, payments, units
+from routers import auth, dashboard, export, files, leases, legal, payments, tenants, units
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 STATIC_DIR = PROJECT_ROOT / "static"
@@ -80,6 +80,7 @@ app.include_router(auth.router, prefix="/api")
 app.include_router(files.router, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")
 app.include_router(units.router, prefix="/api")
+app.include_router(tenants.router, prefix="/api")
 app.include_router(leases.router, prefix="/api")
 app.include_router(payments.router, prefix="/api")
 app.include_router(legal.router, prefix="/api")

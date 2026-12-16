@@ -1,0 +1,15 @@
+meta {
+  name: Delete Unit
+  type: http
+  seq: 11
+}
+
+delete {
+  url: {{baseUrl}}/api/units/999
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}

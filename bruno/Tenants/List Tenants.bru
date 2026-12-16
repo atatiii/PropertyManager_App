@@ -1,0 +1,15 @@
+meta {
+  name: List Tenants
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/tenants
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}

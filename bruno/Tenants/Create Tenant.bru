@@ -1,0 +1,25 @@
+meta {
+  name: Create Tenant
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/tenants
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "full_name": "مستاجر نمونه",
+    "father_name": "علی",
+    "national_id": "0012345678",
+    "phone": "09120000000",
+    "reliability_notes": "خوش‌حساب"
+  }
+}

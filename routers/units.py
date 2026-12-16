@@ -318,6 +318,48 @@ def update_unit(
     return db.fetch_one(conn, "SELECT * FROM dbo.units WHERE id = ?", (unit_id,)) or {}
 
 
+@router.delete("/{unit_id}")
+def delete_unit(
+    unit_id: int,
+    conn: pyodbc.Connection = Depends(db.get_db_dep),
+) -> dict[str, Any]:
+    existing = db.fetch_one(conn, "SELECT id FROM dbo.units WHERE id = ?", (unit_id,))
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unit not found")
+
+    refs = db.fetch_one(
+        conn,
+        """
+        SELECT
+            (SELECT COUNT(*) FROM dbo.leases WHERE unit_id = ?) AS leases_count,
+            (SELECT COUNT(*) FROM dbo.municipal_fees WHERE unit_id = ?) AS fees_count,
+            (SELECT COUNT(*) FROM dbo.follow_up_notes WHERE unit_id = ?) AS notes_count
+        """,
+        (unit_id, unit_id, unit_id),
+    )
+    if refs and (
+        int(refs["leases_count"]) > 0
+        or int(refs["fees_count"]) > 0
+        or int(refs["notes_count"]) > 0
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot delete unit with existing leases, municipal fees, or follow-up notes",
+        )
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute("DELETE FROM dbo.units WHERE id = ?", (unit_id,))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cursor.close()
+
+    return {"deleted": True, "unit_id": unit_id}
+
+
 class FollowUpNoteCreate(BaseModel):
     lease_id: int | None = None
     note_date_jalali: str = Field(..., min_length=1, max_length=20)

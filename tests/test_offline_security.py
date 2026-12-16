@@ -143,6 +143,68 @@ class OfflineSecurityTests(unittest.TestCase):
                 self.assertRegex(rel_path, r"^receipts/[0-9a-f]{32}\.png$")
                 self.assertTrue((Path(tmpdir) / rel_path).is_file())
 
+                # delete_stored_upload rejects traversal / invalid categories and deletes valid files
+                self.assertFalse(files_router.delete_stored_upload(None))
+                self.assertFalse(files_router.delete_stored_upload("unknown/file.pdf"))
+                self.assertFalse(files_router.delete_stored_upload("contracts/../.env"))
+                self.assertFalse(files_router.delete_stored_upload("contracts/sub/file.pdf"))
+                self.assertTrue(files_router.delete_stored_upload(rel_path))
+                self.assertFalse((Path(tmpdir) / rel_path).is_file())
+                self.assertFalse(files_router.delete_stored_upload(rel_path))
+
+                # Contracts category accepts PDF and images
+                contract_pdf = UploadFile(filename="lease.pdf", file=io.BytesIO(b"%PDF-1.4 contract"))
+                contract_rel = asyncio.run(files_router.save_validated_upload(contract_pdf, "contracts"))
+                self.assertRegex(contract_rel, r"^contracts/[0-9a-f]{32}\.pdf$")
+                self.assertTrue(files_router.delete_stored_upload(contract_rel))
+
+    def test_contract_replace_db_failure_preserves_old_file(self) -> None:
+        import routers.leases as leases_router
+
+        class _FailingCursor:
+            def execute(self, *_args, **_kwargs) -> None:
+                pass
+
+            def close(self) -> None:
+                pass
+
+        class _FailingConn:
+            def __init__(self) -> None:
+                self.rolled_back = False
+
+            def cursor(self) -> _FailingCursor:
+                return _FailingCursor()
+
+            def commit(self) -> None:
+                raise RuntimeError("Simulated DB commit failure")
+
+            def rollback(self) -> None:
+                self.rolled_back = True
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            contracts_dir = Path(tmpdir) / "contracts"
+            contracts_dir.mkdir(parents=True, exist_ok=True)
+            old_file = contracts_dir / "existing_contract.pdf"
+            old_file.write_bytes(b"%PDF-1.4 original")
+
+            conn = _FailingConn()
+            new_upload = UploadFile(filename="replacement.pdf", file=io.BytesIO(b"%PDF-1.4 replacement"))
+
+            with (
+                patch.object(files_router, "UPLOADS_ROOT", Path(tmpdir)),
+                patch.object(
+                    leases_router.db,
+                    "fetch_one",
+                    return_value={"id": 1, "contract_file_path": "contracts/existing_contract.pdf"},
+                ),
+            ):
+                with self.assertRaises(RuntimeError):
+                    asyncio.run(leases_router.upload_lease_contract(1, new_upload, conn))
+
+            self.assertTrue(conn.rolled_back)
+            self.assertTrue(old_file.is_file(), "Existing contract must survive a failed DB commit")
+            self.assertEqual(list(contracts_dir.iterdir()), [old_file], "Orphan replacement file must be cleaned up")
+
     def test_protected_file_vault_auth_category_and_traversal(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             legal_dir = Path(tmpdir) / "legal"

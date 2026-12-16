@@ -61,6 +61,7 @@ class PropertyManagerAPITests(unittest.TestCase):
             "/api/files/legal/test.pdf",
             "/api/units",
             "/api/units/1/notes",
+            "/api/tenants",
             "/api/payments/monthly-queue",
             "/api/payments/grid",
             "/api/legal",
@@ -443,6 +444,140 @@ class PropertyManagerAPITests(unittest.TestCase):
                 for up_path in uploaded_paths:
                     if up_path.is_file():
                         up_path.unlink()
+
+    def test_09_tenants_safe_unit_delete_and_contract_vault(self) -> None:
+        with patch.dict(os.environ, self._auth_env()):
+            headers = self._get_auth_headers()
+            uploads_root = Path(__file__).resolve().parent.parent / "uploads"
+            created_tenant_id: int | None = None
+            created_unit_id: int | None = None
+            orig_lease_id: int | None = None
+            orig_contract_path: str | None = None
+            created_files: list[Path] = []
+
+            try:
+                # 1. Tenant CRUD + Arabic normalization + 409 on referenced tenant
+                t_list = self.client.get("/api/tenants", headers=headers)
+                self.assertEqual(t_list.status_code, 200)
+                tenants = t_list.json()
+                self.assertGreaterEqual(len(tenants), 1)
+
+                referenced_tenant = next(t for t in tenants if t["leases_count"] > 0)
+                del_ref_t = self.client.delete(f"/api/tenants/{referenced_tenant['id']}", headers=headers)
+                self.assertEqual(del_ref_t.status_code, 409)
+
+                t_post = self.client.post(
+                    "/api/tenants",
+                    headers=headers,
+                    json={
+                        "full_name": "علي رضايي تستي",
+                        "father_name": "كريم",
+                        "national_id": "0011223344",
+                        "phone": "09123334455",
+                        "reliability_notes": "تست اوليه",
+                    },
+                )
+                self.assertEqual(t_post.status_code, 201)
+                created_tenant = t_post.json()
+                created_tenant_id = created_tenant["id"]
+                self.assertEqual(created_tenant["full_name"], "علی رضایی تستی")
+                self.assertEqual(created_tenant["father_name"], "کریم")
+
+                t_search = self.client.get("/api/tenants", params={"search": "رضایی تستی"}, headers=headers)
+                self.assertEqual(t_search.status_code, 200)
+                self.assertTrue(any(t["id"] == created_tenant_id for t in t_search.json()))
+
+                t_patch = self.client.patch(
+                    f"/api/tenants/{created_tenant_id}",
+                    headers=headers,
+                    json={"phone": "09129998877", "reliability_notes": "به‌روزرسانی شد"},
+                )
+                self.assertEqual(t_patch.status_code, 200)
+                self.assertEqual(t_patch.json()["phone"], "09129998877")
+
+                t_del = self.client.delete(f"/api/tenants/{created_tenant_id}", headers=headers)
+                self.assertEqual(t_del.status_code, 200)
+                self.assertTrue(t_del.json()["deleted"])
+                created_tenant_id = None
+
+                # 2. Safe Unit delete: 409 on referenced unit, 200 on empty unit
+                units = self.client.get("/api/units", headers=headers).json()
+                referenced_unit = next(u for u in units if u["active_lease_id"] is not None)
+                del_ref_u = self.client.delete(f"/api/units/{referenced_unit['id']}", headers=headers)
+                self.assertEqual(del_ref_u.status_code, 409)
+
+                u_post = self.client.post(
+                    "/api/units",
+                    headers=headers,
+                    json={
+                        "complex_name": "مجتمع تست حذف",
+                        "unit_number": "999-TMP",
+                        "floor": "اول",
+                        "area_sqm": 45.5,
+                    },
+                )
+                self.assertEqual(u_post.status_code, 201)
+                created_unit_id = u_post.json()["id"]
+
+                u_del = self.client.delete(f"/api/units/{created_unit_id}", headers=headers)
+                self.assertEqual(u_del.status_code, 200)
+                self.assertTrue(u_del.json()["deleted"])
+                created_unit_id = None
+
+                # 3. Contract vault: upload PDF -> replace with PNG (old PDF removed) -> delete (PNG removed)
+                orig_lease_id = referenced_unit["active_lease_id"]
+                lease_before = self.client.get(f"/api/leases/{orig_lease_id}", headers=headers).json()["lease"]
+                orig_contract_path = lease_before.get("contract_file_path")
+
+                up1 = self.client.post(
+                    f"/api/leases/{orig_lease_id}/contract",
+                    headers=headers,
+                    files={"file": ("contract_v1.pdf", io.BytesIO(b"%PDF-1.4 contract v1"), "application/pdf")},
+                )
+                self.assertEqual(up1.status_code, 200)
+                rel1 = up1.json()["contract_file_path"]
+                self.assertTrue(rel1.startswith("contracts/") and rel1.endswith(".pdf"))
+                file1 = uploads_root / rel1
+                created_files.append(file1)
+                self.assertTrue(file1.is_file())
+
+                dl1 = self.client.get(f"/api/files/{rel1}", headers=headers)
+                self.assertEqual(dl1.status_code, 200)
+                self.assertTrue(dl1.content.startswith(b"%PDF-1.4"))
+
+                up2 = self.client.post(
+                    f"/api/leases/{orig_lease_id}/contract",
+                    headers=headers,
+                    files={"file": ("contract_v2.png", io.BytesIO(b"\x89PNG\r\n\x1a\nv2"), "image/png")},
+                )
+                self.assertEqual(up2.status_code, 200)
+                rel2 = up2.json()["contract_file_path"]
+                self.assertTrue(rel2.startswith("contracts/") and rel2.endswith(".png"))
+                file2 = uploads_root / rel2
+                created_files.append(file2)
+                self.assertTrue(file2.is_file())
+                self.assertFalse(file1.exists(), "Old contract file should be removed after replace commits")
+
+                del_c = self.client.delete(f"/api/leases/{orig_lease_id}/contract", headers=headers)
+                self.assertEqual(del_c.status_code, 200)
+                self.assertIsNone(del_c.json()["contract_file_path"])
+                self.assertFalse(file2.exists(), "Contract file should be removed on delete")
+            finally:
+                with db.get_db() as conn:
+                    cur = conn.cursor()
+                    if created_tenant_id is not None:
+                        cur.execute("DELETE FROM dbo.tenants WHERE id = ?", (created_tenant_id,))
+                    if created_unit_id is not None:
+                        cur.execute("DELETE FROM dbo.units WHERE id = ?", (created_unit_id,))
+                    if orig_lease_id is not None:
+                        cur.execute(
+                            "UPDATE dbo.leases SET contract_file_path = ? WHERE id = ?",
+                            (orig_contract_path, orig_lease_id),
+                        )
+                    cur.close()
+                for fp in created_files:
+                    if fp.is_file():
+                        fp.unlink()
 
 
 if __name__ == "__main__":

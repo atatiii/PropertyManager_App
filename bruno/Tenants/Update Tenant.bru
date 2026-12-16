@@ -1,0 +1,22 @@
+meta {
+  name: Update Tenant
+  type: http
+  seq: 4
+}
+
+patch {
+  url: {{baseUrl}}/api/tenants/1
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "phone": "09121111111",
+    "reliability_notes": "به‌روزرسانی نمونه"
+  }
+}

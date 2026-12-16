@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import Any, Literal
 
 import pyodbc
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
 
 import db
+from routers.files import delete_stored_upload, save_validated_upload
 from routers.utils import apply_partial_update
 from security import get_current_owner
 
@@ -109,3 +110,84 @@ def update_lease(
         raise
 
     return db.fetch_one(conn, "SELECT * FROM dbo.leases WHERE id = ?", (lease_id,)) or {}
+
+
+@router.post("/{lease_id}/contract")
+async def upload_lease_contract(
+    lease_id: int,
+    file: UploadFile = File(...),
+    conn: pyodbc.Connection = Depends(db.get_db_dep),
+) -> dict[str, Any]:
+    existing = db.fetch_one(
+        conn,
+        "SELECT id, contract_file_path FROM dbo.leases WHERE id = ?",
+        (lease_id,),
+    )
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lease not found")
+
+    old_path = existing.get("contract_file_path")
+    rel_path = await save_validated_upload(file, category="contracts")
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """
+            UPDATE dbo.leases
+            SET contract_file_path = ?,
+                updated_at = SYSDATETIME()
+            WHERE id = ?
+            """,
+            (rel_path, lease_id),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        delete_stored_upload(rel_path)
+        raise
+    finally:
+        cursor.close()
+
+    if old_path and old_path != rel_path:
+        delete_stored_upload(old_path)
+
+    return {"lease_id": lease_id, "contract_file_path": rel_path}
+
+
+@router.delete("/{lease_id}/contract")
+def delete_lease_contract(
+    lease_id: int,
+    conn: pyodbc.Connection = Depends(db.get_db_dep),
+) -> dict[str, Any]:
+    existing = db.fetch_one(
+        conn,
+        "SELECT id, contract_file_path FROM dbo.leases WHERE id = ?",
+        (lease_id,),
+    )
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lease not found")
+
+    old_path = existing.get("contract_file_path")
+
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """
+            UPDATE dbo.leases
+            SET contract_file_path = NULL,
+                updated_at = SYSDATETIME()
+            WHERE id = ?
+            """,
+            (lease_id,),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cursor.close()
+
+    if old_path:
+        delete_stored_upload(old_path)
+
+    return {"deleted": True, "lease_id": lease_id, "contract_file_path": None}

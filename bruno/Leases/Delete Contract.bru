@@ -1,0 +1,15 @@
+meta {
+  name: Delete Contract
+  type: http
+  seq: 4
+}
+
+delete {
+  url: {{baseUrl}}/api/leases/1/contract
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}

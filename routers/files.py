@@ -67,6 +67,35 @@ async def save_validated_upload(
     return f"{category}/{unique_name}"
 
 
+def delete_stored_upload(rel_path: str | None) -> bool:
+    """Safely delete a previously stored upload inside UPLOADS_ROOT if it exists."""
+    if not rel_path or not isinstance(rel_path, str):
+        return False
+
+    parts = rel_path.replace("\\", "/").split("/")
+    if len(parts) != 2:
+        return False
+
+    category, filename = parts
+    if (
+        category not in ALLOWED_CATEGORIES
+        or not filename
+        or Path(filename).name != filename
+        or ".." in filename
+    ):
+        return False
+
+    category_dir = (UPLOADS_ROOT / category).resolve()
+    target_path = (category_dir / filename).resolve()
+    if not target_path.is_relative_to(category_dir):
+        return False
+
+    if target_path.is_file():
+        target_path.unlink(missing_ok=True)
+        return True
+    return False
+
+
 @router.get("/{category}/{filename}")
 def download_protected_file(
     category: str,
