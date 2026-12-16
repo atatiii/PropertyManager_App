@@ -200,5 +200,13 @@ export function buildCalculatorWidget(initial = {}) {
     h('p', { class: 'faint', text: `شمارش واحدهای مرجع: نرخ صدی ${faInt(3)} یعنی هر ۱۰۰ میلیون ودیعه معادل ۳ میلیون اجاره ماهانه.` }));
 
   const el = h('div', { class: 'calc-layout' }, inputsCard, resultsCard);
-  return { el, applyInitial };
+  // Proposed terms currently entered in the calculator (used to pre-fill the Renewal Wizard).
+  function getProposed() {
+    return {
+      deposit_toman: readNum(propDepIn),
+      monthly_rent_toman: readNum(propRentIn),
+    };
+  }
+
+  return { el, applyInitial, getProposed };
 }

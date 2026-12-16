@@ -49,6 +49,7 @@ class UIShellTests(unittest.TestCase):
             "/static/js/statement.js",
             "/static/js/unit-modal.js",
             "/static/js/legal-modal.js",
+            "/static/js/lease-modal.js",
             "/static/js/views/legal.js",
             "/static/js/views/calculator.js",
         ):

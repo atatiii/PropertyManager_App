@@ -90,6 +90,8 @@ export const api = {
   patchTenant: (id, patch) => json(`/api/tenants/${id}`, { method: 'PATCH', json: patch }),
   deleteTenant: (id) => json(`/api/tenants/${id}`, { method: 'DELETE' }),
   patchLease: (id, patch) => json(`/api/leases/${id}`, { method: 'PATCH', json: patch }),
+  createLease: (payload) => json('/api/leases', { method: 'POST', json: payload }),
+  renewLease: (id, payload) => json(`/api/leases/${id}/renew`, { method: 'POST', json: payload }),
   uploadContract(leaseId, file) {
     const form = new FormData();
     form.append('file', file);

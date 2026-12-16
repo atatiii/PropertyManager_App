@@ -6,9 +6,10 @@ import { buildCalculatorWidget } from './calculator.js';
 import { h, mount } from './dom.js';
 import { editCard } from './edit-card.js';
 import {
-  LEASE_STATUS_LABELS, isValidJalaliDate, normalizeDigits, parseAmount,
+  LEASE_STATUS_LABELS, faInt, isValidJalaliDate, normalizeDigits, parseAmount,
   splitMonthLabel, statusTone, toman,
 } from './format.js';
+import { openCreateLeaseModal, openRenewalWizard } from './lease-modal.js';
 import { openCreateLegalCaseModal } from './legal-modal.js';
 import { openModal, registerOverlay, toast, trapFocus } from './overlay.js';
 import { openPaymentEditor } from './payment-editor.js';
@@ -430,17 +431,51 @@ function buildMunicipalFeesSection(unit, fees = [], reload) {
           }, 'حذف'))))));
 }
 
+function buildLeaseHistorySection(history) {
+  const body = h('div', { class: 'list' }, history.map((l) => h('div', { class: 'list-item' },
+    h('div', { class: 'row' },
+      h('strong', { text: l.tenant_name }),
+      h('span', { class: 'pill neutral', text: LEASE_STATUS_LABELS[l.status] || l.status })),
+    h('div', { class: 'muted num', text: `${l.start_date_jalali} تا ${l.end_date_jalali}` }),
+    h('div', { class: 'num', text: `رهن: ${toman(l.deposit_toman)} · اجاره: ${toman(l.monthly_rent_toman)} تومان` }),
+    h('div', { class: Number(l.total_arrears_toman) > 0 ? 'num error-text' : 'faint num', text: Number(l.total_arrears_toman) > 0 ? `بدهی باقی‌مانده: ${toman(l.total_arrears_toman)} تومان` : 'بدون بدهی' }),
+    l.contract_file_path
+      ? h('div', { class: 'row' }, h('button', {
+        class: 'btn small', type: 'button',
+        onClick: () => openTrackedPreview(l.contract_file_path, `سند قرارداد ${l.start_date_jalali}`),
+      }, 'مشاهده سند قرارداد'))
+      : null)));
+
+  return h('details', { class: 'card', id: 'lease-history-card' },
+    h('summary', { class: 'card-head' },
+      h('h3', { text: 'تاریخچه قراردادها' }),
+      h('span', { class: 'pill neutral num', text: faInt(history.length) })),
+    history.length === 0
+      ? h('p', { class: 'muted', text: 'قرارداد قبلی (تمدید یا تخلیه‌شده) برای این واحد ثبت نشده است.' })
+      : body);
+}
+
 function buildContent(data, reload) {
   const {
     unit,
-    active_lease: lease,
-    tenant,
-    rent_payments: payments,
+    active_lease: latestLease,
+    tenant: latestTenant,
+    rent_payments: latestPayments,
     municipal_fees: fees,
     legal_cases: cases,
     follow_up_notes: followUpNotes = [],
+    lease_history: leaseHistory = [],
   } = data;
+  // The API falls back to the latest closed lease when none is active; only live leases are "current".
+  const isLive = Boolean(latestLease) && ['active', 'legal'].includes(latestLease.status);
+  const lease = isLive ? latestLease : null;
+  const tenant = isLive ? latestTenant : null;
+  const payments = isLive ? latestPayments : [];
   const sections = [];
+
+  const openRenewal = (prefill = null) => openRenewalWizard({
+    unit, lease, tenant, payments, prefill, onRenewed: () => { reload(); },
+  });
 
   sections.push(h('div', { class: 'drawer-actions' },
     h('button', {
@@ -452,13 +487,30 @@ function buildContent(data, reload) {
           deposit_toman: lease?.deposit_toman || 0,
           monthly_rent_toman: lease?.monthly_rent_toman || 0,
         });
-        openModal({
+        const calcModal = openModal({
           title: `ماشین‌حساب تمدید — ${unit.complex_name} · واحد ${unit.unit_number}`,
           size: 'wide',
-          content: w.el,
+          content: [
+            w.el,
+            lease
+              ? h('div', { class: 'form-actions' }, h('button', {
+                class: 'btn primary', type: 'button', id: 'renew-from-drawer-calculator-btn',
+                onClick: () => { const prefill = w.getProposed(); calcModal.close(); openRenewal(prefill); },
+              }, 'تمدید با این شرایط'))
+              : null,
+          ],
         });
       },
     }, 'ماشین‌حساب تمدید'),
+    lease
+      ? h('button', {
+        class: 'btn primary small', type: 'button', id: 'renew-lease-btn',
+        onClick: () => openRenewal(),
+      }, 'تمدید قرارداد')
+      : h('button', {
+        class: 'btn primary small', type: 'button', id: 'create-lease-btn',
+        onClick: () => openCreateLeaseModal({ unit, onCreated: () => { reload(); } }),
+      }, '+ قرارداد جدید'),
     h('button', {
       class: 'btn primary small', type: 'button', id: 'print-statement-btn',
       onClick: () => printAccountStatement(data),
@@ -524,6 +576,7 @@ function buildContent(data, reload) {
     sections.push(h('section', { class: 'card' }, h('p', { class: 'muted', text: 'برای این واحد قرارداد فعالی ثبت نشده است.' })));
   }
 
+  sections.push(buildLeaseHistorySection(leaseHistory));
   sections.push(buildFollowUpSection(unit, lease, followUpNotes, reload));
   sections.push(buildMunicipalFeesSection(unit, fees, reload));
 
