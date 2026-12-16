@@ -70,6 +70,7 @@ function collectPatch(fields, controls, data) {
       }
       default: {
         const text = control.value.trim();
+        if (text === '' && field.required) throw new Error(`«${field.label}» الزامی است`);
         const next = text === '' ? null : text;
         if ((next ?? '') !== (original ?? '')) patch[field.key] = next;
       }

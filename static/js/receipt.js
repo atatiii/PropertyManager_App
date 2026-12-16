@@ -24,7 +24,7 @@ export async function openFilePreview(relPath, title = 'پیش‌نمایش سن
     preview = h('p', { class: 'muted', text: 'پیش‌نمایش این نوع فایل ممکن نیست؛ آن را دانلود کنید.' });
   }
 
-  openModal({
+  return openModal({
     title,
     size: 'wide',
     content: [

@@ -5,6 +5,7 @@ import { h } from '../dom.js';
 import { openUnit } from '../drawer.js';
 import { faInt, normalizeSearch, toman } from '../format.js';
 import { state } from '../state.js';
+import { openAddUnitModal } from '../unit-modal.js';
 
 function kpi(key, label, valueText, raw, sub, tone) {
   return h('div', { class: `card kpi ${tone}`, dataset: { kpi: key, raw } },
@@ -126,8 +127,14 @@ export async function renderDashboard(container, ctx) {
   drawRows();
 
   const page = h('div', { class: 'page' },
-    h('div', { class: 'page-head' }, h('div', null, h('h1', { text: 'داشبورد و واحدها' }),
-      h('p', { text: 'نمای کلی پورتفوی و مواردی که نیاز به توجه دارند' }))),
+    h('div', { class: 'page-head' },
+      h('div', null,
+        h('h1', { text: 'داشبورد و واحدها' }),
+        h('p', { text: 'نمای کلی پورتفوی و مواردی که نیاز به توجه دارند' })),
+      h('button', {
+        class: 'btn primary', type: 'button', id: 'add-unit-btn',
+        onClick: () => openAddUnitModal({ complexes }),
+      }, '+ افزودن واحد جدید')),
     kpis,
     h('section', { class: 'section' }, h('h2', { text: 'نیازمند توجه' }), attention),
     h('section', { class: 'section' },

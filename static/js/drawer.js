@@ -1,7 +1,7 @@
 // Unit detail slide-over drawer (RTL). Does not touch body scroll, so the page
 // keeps its scroll position while the drawer is open.
 
-import { api } from './api.js';
+import { ApiError, api } from './api.js';
 import { buildCalculatorWidget } from './calculator.js';
 import { h, mount } from './dom.js';
 import { editCard } from './edit-card.js';
@@ -9,11 +9,23 @@ import {
   LEASE_STATUS_LABELS, isValidJalaliDate, normalizeDigits, parseAmount,
   splitMonthLabel, statusTone, toman,
 } from './format.js';
+import { openCreateLegalCaseModal } from './legal-modal.js';
 import { openModal, registerOverlay, toast, trapFocus } from './overlay.js';
 import { openPaymentEditor } from './payment-editor.js';
 import { openFilePreview } from './receipt.js';
-import { invalidateData } from './state.js';
+import { invalidateData, state } from './state.js';
 import { printAccountStatement } from './statement.js';
+
+const CONTRACT_ALLOWED_EXT = ['.pdf', '.jpg', '.jpeg', '.png', '.webp'];
+const CONTRACT_MAX_BYTES = 10 * 1024 * 1024;
+
+const TENANT_FIELDS = [
+  { key: 'full_name', label: 'نام و نام خانوادگی', type: 'text', required: true },
+  { key: 'father_name', label: 'نام پدر', type: 'text' },
+  { key: 'national_id', label: 'کد ملی', type: 'text', ltr: true },
+  { key: 'phone', label: 'تلفن همراه', type: 'text', ltr: true },
+  { key: 'reliability_notes', label: 'یادداشت خوش‌حسابی', type: 'textarea' },
+];
 
 const UNIT_FIELDS = [
   { key: 'floor', label: 'طبقه', type: 'text' },
@@ -61,7 +73,155 @@ function noteCategoryTone(cat) {
   return 'neutral';
 }
 
-let active = null; // { close, unitId, drawerEl, bodyEl, titleEl }
+let active = null; // { close, unitId, drawerEl, bodyEl, titleEl, previews }
+
+function closeTrackedPreviews() {
+  if (!active || !active.previews) return;
+  for (const p of [...active.previews]) p.close();
+  active.previews.clear();
+}
+
+async function openTrackedPreview(relPath, title) {
+  const modal = await openFilePreview(relPath, title);
+  if (modal && active && active.previews) {
+    active.previews.add(modal);
+  }
+}
+
+function openDeleteUnitConfirm(unit) {
+  const errEl = h('div', { class: 'error-text', role: 'alert' });
+  const confirmBtn = h('button', {
+    class: 'btn danger', type: 'button',
+    onClick: async () => {
+      errEl.textContent = '';
+      confirmBtn.disabled = true;
+      try {
+        await api.deleteUnit(unit.id);
+        toast('واحد با موفقیت حذف شد', 'ok');
+        modal.close();
+        closeDrawer();
+        invalidateData();
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          errEl.textContent = 'این واحد دارای قرارداد، عوارض صنفی یا گزارش پیگیری است و قابل حذف نیست.';
+        } else {
+          errEl.textContent = err.message || 'حذف واحد ممکن نشد';
+        }
+        confirmBtn.disabled = false;
+      }
+    },
+  }, 'بله، حذف شود');
+
+  const modal = openModal({
+    title: 'حذف واحد',
+    content: h('div', { class: 'stack' },
+      h('p', { text: `آیا از حذف «${unit.complex_name} · واحد ${unit.unit_number}» مطمئن هستید؟` }),
+      h('p', { class: 'muted', text: 'فقط واحدهای بدون قرارداد، عوارض یا گزارش پیگیری قابل حذف هستند.' }),
+      errEl,
+      h('div', { class: 'form-actions' },
+        confirmBtn,
+        h('button', { class: 'btn ghost', type: 'button', onClick: () => modal.close() }, 'انصراف'))),
+  });
+}
+
+function buildContractVaultSection(lease, reload) {
+  const fileIn = h('input', {
+    class: 'input', type: 'file', accept: CONTRACT_ALLOWED_EXT.join(','), 'aria-label': 'فایل سند قرارداد',
+  });
+  const errEl = h('div', { class: 'error-text', role: 'alert' });
+  const hasFile = Boolean(lease.contract_file_path);
+
+  const uploadBtn = h('button', {
+    class: 'btn primary small', type: 'button',
+    onClick: async () => {
+      errEl.textContent = '';
+      const file = fileIn.files && fileIn.files[0];
+      if (!file) { errEl.textContent = 'ابتدا فایل قرارداد را انتخاب کنید'; return; }
+      const lower = file.name.toLowerCase();
+      if (!CONTRACT_ALLOWED_EXT.some((ext) => lower.endsWith(ext))) {
+        errEl.textContent = 'فرمت فایل مجاز نیست؛ فقط PDF یا تصویر (JPG، PNG، WEBP) مجاز است';
+        return;
+      }
+      if (file.size > CONTRACT_MAX_BYTES) {
+        errEl.textContent = 'حجم فایل نباید بیشتر از ۱۰ مگابایت باشد';
+        return;
+      }
+      uploadBtn.disabled = true;
+      try {
+        closeTrackedPreviews();
+        await api.uploadContract(lease.id, file);
+        fileIn.value = '';
+        toast(hasFile ? 'سند قرارداد جایگزین شد' : 'سند قرارداد ذخیره شد', 'ok');
+        await reload();
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 413) {
+          errEl.textContent = 'حجم فایل نباید بیشتر از ۱۰ مگابایت باشد';
+        } else if (err instanceof ApiError && err.status === 400) {
+          errEl.textContent = 'فایل نامعتبر است؛ فقط PDF، JPG، PNG و WEBP مجاز است';
+        } else {
+          errEl.textContent = err.message || 'بارگذاری سند قرارداد ممکن نشد';
+        }
+        uploadBtn.disabled = false;
+      }
+    },
+  }, hasFile ? 'جایگزینی سند قرارداد' : 'بارگذاری سند قرارداد');
+
+  const removeBtn = hasFile
+    ? h('button', {
+      class: 'btn danger small', type: 'button',
+      onClick: () => {
+        const rmErr = h('div', { class: 'error-text', role: 'alert' });
+        const okBtn = h('button', {
+          class: 'btn danger', type: 'button',
+          onClick: async () => {
+            okBtn.disabled = true;
+            try {
+              closeTrackedPreviews();
+              await api.deleteContract(lease.id);
+              toast('سند قرارداد حذف شد', 'ok');
+              confirmModal.close();
+              await reload();
+            } catch (err) {
+              rmErr.textContent = err.message || 'حذف سند قرارداد ممکن نشد';
+              okBtn.disabled = false;
+            }
+          },
+        }, 'بله، حذف شود');
+
+        const confirmModal = openModal({
+          title: 'حذف سند قرارداد',
+          content: h('div', { class: 'stack' },
+            h('p', { text: 'آیا از حذف فایل سند این قرارداد از خزانه مطمئن هستید؟' }),
+            rmErr,
+            h('div', { class: 'form-actions' },
+              okBtn,
+              h('button', { class: 'btn ghost', type: 'button', onClick: () => confirmModal.close() }, 'انصراف'))),
+        });
+      },
+    }, 'حذف سند')
+    : null;
+
+  return h('section', { class: 'card', id: 'contract-vault-card' },
+    h('div', { class: 'card-head' },
+      h('h3', { text: 'خزانه سند قرارداد' }),
+      hasFile
+        ? h('span', { class: 'pill ok', text: 'ثبت شده' })
+        : h('span', { class: 'badge-missing', text: 'ثبت نشده' })),
+    hasFile
+      ? h('div', { class: 'row', style: { 'margin-bottom': '10px' } },
+        h('button', {
+          class: 'btn small', type: 'button', id: 'preview-contract-btn',
+          onClick: () => openTrackedPreview(lease.contract_file_path, 'سند قرارداد'),
+        }, 'مشاهده سند قرارداد'),
+        removeBtn)
+      : null,
+    h('div', { class: 'form-grid' },
+      h('label', { class: 'field full' },
+        h('span', { class: 'label', text: 'فایل PDF یا تصویر قرارداد (حداکثر ۱۰ مگابایت)' }),
+        fileIn),
+      h('div', { class: 'full' }, errEl),
+      h('div', { class: 'form-actions full' }, uploadBtn)));
+}
 
 function leaseTone(status) {
   if (status === 'legal') return 'bad';
@@ -302,7 +462,11 @@ function buildContent(data, reload) {
     h('button', {
       class: 'btn primary small', type: 'button', id: 'print-statement-btn',
       onClick: () => printAccountStatement(data),
-    }, 'چاپ صورت‌حساب')));
+    }, 'چاپ صورت‌حساب'),
+    h('button', {
+      class: 'btn danger small', type: 'button', id: 'delete-unit-btn',
+      onClick: () => openDeleteUnitConfirm(unit),
+    }, 'حذف واحد')));
 
   sections.push(editCard({
     title: 'مشخصات واحد',
@@ -318,18 +482,21 @@ function buildContent(data, reload) {
     onSave: async (patch) => { await api.patchUnit(unit.id, patch); invalidateData(); await reload(); },
   }));
 
-  if (lease) {
-    const tenantRows = tenant ? [
-      ['مستاجر', tenant.full_name],
-      ['تلفن', tenant.phone ? h('span', { class: 'ltr', text: tenant.phone }) : h('span', { class: 'badge-missing', text: 'ثبت نشده' })],
-      ['کد ملی', tenant.national_id ? h('span', { class: 'ltr', text: tenant.national_id }) : h('span', { class: 'badge-missing', text: 'ثبت نشده' })],
-    ] : [];
+  if (tenant) {
     sections.push(editCard({
-      title: 'مستاجر و قرارداد',
+      title: 'مشخصات مستاجر',
+      fields: TENANT_FIELDS,
+      data: tenant,
+      onSave: async (patch) => { await api.patchTenant(tenant.id, patch); invalidateData(); await reload(); },
+    }));
+  }
+
+  if (lease) {
+    sections.push(editCard({
+      title: 'قرارداد فعال',
       fields: LEASE_FIELDS,
       data: lease,
       extra: [
-        ...tenantRows,
         ['مدت قرارداد', h('span', { class: 'num', text: `${lease.start_date_jalali} تا ${lease.end_date_jalali}` })],
         ['روز سررسید اجاره', h('span', { class: 'num', text: String(lease.due_day) })],
       ],
@@ -341,6 +508,8 @@ function buildContent(data, reload) {
         await reload();
       },
     }));
+
+    sections.push(buildContractVaultSection(lease, reload));
 
     const arrears = Number(lease.prior_debt_toman || 0)
       + payments.reduce((sum, p) => sum + Number(p.shortfall_toman || 0), 0);
@@ -359,7 +528,22 @@ function buildContent(data, reload) {
   sections.push(buildMunicipalFeesSection(unit, fees, reload));
 
   sections.push(h('section', { class: 'card' },
-    h('div', { class: 'card-head' }, h('h3', { text: 'پرونده‌های حقوقی' })),
+    h('div', { class: 'card-head' },
+      h('h3', { text: 'پرونده‌های حقوقی' }),
+      lease
+        ? h('button', {
+          class: 'btn small', type: 'button',
+          onClick: async () => {
+            try {
+              const units = state.units || await api.units();
+              state.units = units;
+              openCreateLegalCaseModal({ units, defaultLeaseId: lease.id, onCreated: () => reload() });
+            } catch (err) {
+              toast(err.message || 'باز کردن فرم پرونده ممکن نشد', 'bad');
+            }
+          },
+        }, '+ ثبت پرونده')
+        : null),
     cases.length === 0
       ? h('p', { class: 'muted', text: 'پرونده حقوقی ثبت نشده است.' })
       : h('div', { class: 'list' }, cases.map((c) => h('div', { class: 'list-item' },
@@ -414,6 +598,10 @@ export async function openUnit(unitId) {
   const release = trapFocus(drawerEl);
 
   function close() {
+    if (active && active.previews) {
+      for (const p of [...active.previews]) p.close();
+      active.previews.clear();
+    }
     release();
     unregister();
     backdrop.remove();
@@ -421,7 +609,7 @@ export async function openUnit(unitId) {
     if (previouslyFocused && previouslyFocused.focus) previouslyFocused.focus();
   }
 
-  active = { close, unitId, drawerEl, bodyEl, titleEl };
+  active = { close, unitId, drawerEl, bodyEl, titleEl, previews: new Set() };
   closeBtn.focus();
   try {
     await load(unitId);

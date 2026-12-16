@@ -82,8 +82,20 @@ export const api = {
   summary: () => json('/api/dashboard/summary'),
   units: () => json('/api/units'),
   unit: (id) => json(`/api/units/${id}`),
+  createUnit: (payload) => json('/api/units', { method: 'POST', json: payload }),
   patchUnit: (id, patch) => json(`/api/units/${id}`, { method: 'PATCH', json: patch }),
+  deleteUnit: (id) => json(`/api/units/${id}`, { method: 'DELETE' }),
+  tenants: (search) => json('/api/tenants', { query: { search } }),
+  createTenant: (payload) => json('/api/tenants', { method: 'POST', json: payload }),
+  patchTenant: (id, patch) => json(`/api/tenants/${id}`, { method: 'PATCH', json: patch }),
+  deleteTenant: (id) => json(`/api/tenants/${id}`, { method: 'DELETE' }),
   patchLease: (id, patch) => json(`/api/leases/${id}`, { method: 'PATCH', json: patch }),
+  uploadContract(leaseId, file) {
+    const form = new FormData();
+    form.append('file', file);
+    return json(`/api/leases/${leaseId}/contract`, { method: 'POST', form });
+  },
+  deleteContract: (leaseId) => json(`/api/leases/${leaseId}/contract`, { method: 'DELETE' }),
   unitNotes: (id) => json(`/api/units/${id}/notes`),
   createUnitNote: (id, payload) => json(`/api/units/${id}/notes`, { method: 'POST', json: payload }),
   deleteUnitNote: (unitId, noteId) => json(`/api/units/${unitId}/notes/${noteId}`, { method: 'DELETE' }),
@@ -91,6 +103,7 @@ export const api = {
   patchMunicipalFee: (unitId, feeId, patch) => json(`/api/units/${unitId}/municipal-fees/${feeId}`, { method: 'PATCH', json: patch }),
   deleteMunicipalFee: (unitId, feeId) => json(`/api/units/${unitId}/municipal-fees/${feeId}`, { method: 'DELETE' }),
   legalCases: () => json('/api/legal'),
+  createLegalCase: (payload) => json('/api/legal', { method: 'POST', json: payload }),
   patchLegalCase: (id, patch) => json(`/api/legal/${id}`, { method: 'PATCH', json: patch }),
   legalEvents: (caseId) => json(`/api/legal/${caseId}/events`),
   createLegalEvent(caseId, formData) {

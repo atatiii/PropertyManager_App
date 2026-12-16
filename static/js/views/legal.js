@@ -5,8 +5,10 @@ import { api } from '../api.js';
 import { h, mount } from '../dom.js';
 import { openUnit } from '../drawer.js';
 import { faInt, isValidJalaliDate, normalizeDigits, toman } from '../format.js';
+import { openCreateLegalCaseModal } from '../legal-modal.js';
 import { toast } from '../overlay.js';
 import { openFilePreview } from '../receipt.js';
+import { state } from '../state.js';
 
 export const COURT_STAGES = [
   'ارسال اظهارنامه',
@@ -248,7 +250,20 @@ export async function renderLegal(container, ctx) {
       h('div', null,
         h('h1', { text: 'پرونده‌های قضایی' }),
         h('p', { text: 'پیگیری مراحل دادرسی، ابلاغ اظهارنامه (ماده ۵۲۲)، تخلیه فوری (قانون ۱۳۷۶) و ودیعه خسارت احتمالی' })),
-      h('span', { class: 'pill neutral num', text: `${faInt(cases.length)} پرونده` })),
+      h('div', { class: 'row' },
+        h('span', { class: 'pill neutral num', text: `${faInt(cases.length)} پرونده` }),
+        h('button', {
+          class: 'btn primary', type: 'button', id: 'add-legal-case-btn',
+          onClick: async () => {
+            try {
+              const units = state.units || await api.units();
+              state.units = units;
+              openCreateLegalCaseModal({ units, onCreated: () => ctx.reload() });
+            } catch (err) {
+              toast(err.message || 'بارگذاری فهرست واحدها ممکن نشد', 'bad');
+            }
+          },
+        }, '+ ثبت پرونده قضایی'))),
     cases.length === 0
       ? h('div', { class: 'card empty', text: 'هیچ پرونده قضایی ثبت نشده است.' })
       : h('div', { class: 'stack' }, cases.map((c) => buildCaseCard(c, ctx))),
