@@ -1,0 +1,37 @@
+meta {
+  name: Create Lease
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/leases
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "unit_id": 1,
+    "tenant": {
+      "full_name": "مستاجر نمونه",
+      "father_name": "علی",
+      "phone": "09120000000"
+    },
+    "start_date_jalali": "1405/09/01",
+    "end_date_jalali": "1406/09/01",
+    "due_day": 1,
+    "deposit_toman": 100000000,
+    "monthly_rent_toman": 12000000,
+    "prior_debt_toman": 0,
+    "status": "active",
+    "contract_type": "عادی با دو شاهد",
+    "has_sarghofli": false,
+    "daily_eviction_penalty_toman": 0,
+    "notes": "قرارداد نمونه"
+  }
+}

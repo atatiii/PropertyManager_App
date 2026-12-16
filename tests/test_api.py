@@ -579,6 +579,83 @@ class PropertyManagerAPITests(unittest.TestCase):
                     if fp.is_file():
                         fp.unlink()
 
+    def test_10_lease_create_renew_and_history(self) -> None:
+        with patch.dict(os.environ, self._auth_env()):
+            headers = self._get_auth_headers()
+            created_unit_id: int | None = None
+            created_lease_id: int | None = None
+            renewed_lease_id: int | None = None
+            try:
+                unit = self.client.post(
+                    "/api/units",
+                    headers=headers,
+                    json={"complex_name": "مجتمع تست اجاره", "unit_number": "LEASE-TMP"},
+                )
+                self.assertEqual(unit.status_code, 201)
+                created_unit_id = unit.json()["id"]
+
+                created = self.client.post(
+                    "/api/leases",
+                    headers=headers,
+                    json={
+                        "unit_id": created_unit_id,
+                        "tenant": {"full_name": "مستاجر تستی"},
+                        "start_date_jalali": "1403/11/01",
+                        "due_day": 31,
+                        "monthly_rent_toman": 8000000,
+                    },
+                )
+                self.assertEqual(created.status_code, 201)
+                created_lease = created.json()["lease"]
+                created_lease_id = created_lease["id"]
+                self.assertEqual(len(created.json()["rent_payments"]), 12)
+
+                duplicate = self.client.post(
+                    "/api/leases",
+                    headers=headers,
+                    json={
+                        "unit_id": created_unit_id,
+                        "tenant_id": created_lease["tenant_id"],
+                        "start_date_jalali": "1404/01/01",
+                        "due_day": 1,
+                    },
+                )
+                self.assertEqual(duplicate.status_code, 409)
+
+                renewed = self.client.post(
+                    f"/api/leases/{created_lease_id}/renew",
+                    headers=headers,
+                    json={"prior_debt_toman": 123456, "monthly_rent_toman": 9000000},
+                )
+                self.assertEqual(renewed.status_code, 201)
+                renewed_lease_id = renewed.json()["lease"]["id"]
+                self.assertEqual(renewed.json()["lease"]["prior_debt_toman"], 123456)
+                self.assertEqual(len(renewed.json()["rent_payments"]), 12)
+
+                double_renew = self.client.post(
+                    f"/api/leases/{created_lease_id}/renew",
+                    headers=headers,
+                    json={},
+                )
+                self.assertEqual(double_renew.status_code, 409)
+
+                detail = self.client.get(f"/api/units/{created_unit_id}", headers=headers)
+                self.assertEqual(detail.status_code, 200)
+                self.assertEqual(detail.json()["active_lease"]["id"], renewed_lease_id)
+                self.assertEqual(detail.json()["lease_history"][0]["id"], created_lease_id)
+            finally:
+                with db.get_db() as conn:
+                    cur = conn.cursor()
+                    if renewed_lease_id is not None:
+                        cur.execute("DELETE FROM dbo.rent_payments WHERE lease_id = ?", (renewed_lease_id,))
+                        cur.execute("DELETE FROM dbo.leases WHERE id = ?", (renewed_lease_id,))
+                    if created_lease_id is not None:
+                        cur.execute("DELETE FROM dbo.rent_payments WHERE lease_id = ?", (created_lease_id,))
+                        cur.execute("DELETE FROM dbo.leases WHERE id = ?", (created_lease_id,))
+                    if created_unit_id is not None:
+                        cur.execute("DELETE FROM dbo.units WHERE id = ?", (created_unit_id,))
+                    cur.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,7 +8,7 @@ import os
 import re
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,8 +21,40 @@ import main
 import routers.files as files_router
 import security
 from routers.payments import _compute_amounts
+from routers.utils import generate_12_month_schedule, parse_jalali_date
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+
+class JalaliScheduleTests(unittest.TestCase):
+    def test_due_day_31_clamps_across_leap_esfand_and_year_rollover(self) -> None:
+        schedule = generate_12_month_schedule(parse_jalali_date("۱۴۰۳/۱۱/۰۱"), 31, 8_000_000)
+        self.assertEqual([row["month_index"] for row in schedule], list(range(1, 13)))
+        self.assertEqual(
+            [(row["jalali_month_label"], row["due_date_gregorian"]) for row in schedule[:3]],
+            [("اسفند 1403", date(2025, 3, 20)), ("فروردین 1404", date(2025, 4, 20)),
+             ("اردیبهشت 1404", date(2025, 5, 21))],
+        )
+        self.assertEqual(schedule[-1]["jalali_month_label"], "بهمن 1404")
+        self.assertTrue(all(row["expected_amount_toman"] == 8_000_000 for row in schedule))
+        self.assertTrue(all(row["status"] == "در انتظار سررسید" for row in schedule))
+
+    def test_esfand_clamps_to_29_in_common_year(self) -> None:
+        for due_day in (29, 30, 31):
+            with self.subTest(due_day=due_day):
+                schedule = generate_12_month_schedule(parse_jalali_date("1403/12/01"), due_day, 0)
+                self.assertEqual(schedule[11]["jalali_month_label"], "اسفند 1404")
+                self.assertEqual(schedule[11]["due_date_gregorian"], date(2026, 3, 20))
+
+    def test_esfand_keeps_day_30_in_a_leap_year(self) -> None:
+        esfand = generate_12_month_schedule(parse_jalali_date("1403/01/01"), 30, 0)[10]
+        self.assertEqual(esfand["jalali_month_label"], "اسفند 1403")
+        self.assertEqual(esfand["due_date_gregorian"], date(2025, 3, 20))
+
+    def test_parse_jalali_date_rejects_invalid_day_in_common_year(self) -> None:
+        with self.assertRaises(HTTPException) as invalid:
+            parse_jalali_date("۱۴۰۴/۱۲/۳۰")
+        self.assertEqual(invalid.exception.status_code, 422)
 
 
 class OfflineSecurityTests(unittest.TestCase):

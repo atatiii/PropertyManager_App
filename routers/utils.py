@@ -24,6 +24,8 @@ PERSIAN_MONTHS = [
     "اسفند",
 ]
 
+JALALI_DATE_PATTERN = re.compile(r"(\d{4})/(\d{1,2})/(\d{1,2})")
+
 _DIGIT_TRANS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
 
@@ -38,6 +40,68 @@ def normalize_persian(value: str | None) -> str | None:
         return None
     normalized = value.replace("\u064a", "\u06cc").replace("\u0643", "\u06a9").strip()
     return normalized
+
+
+def parse_jalali_date(date_str: str) -> jdatetime.date:
+    """Parse an ASCII or Persian-digit Jalali date in YYYY/MM/DD format."""
+    cleaned = normalize_digits(normalize_persian(date_str) or "")
+    match = JALALI_DATE_PATTERN.fullmatch(cleaned)
+    if match is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Jalali date must use YYYY/MM/DD format",
+        )
+    try:
+        return jdatetime.date(*(int(part) for part in match.groups()))
+    except ValueError as err:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid Jalali date",
+        ) from err
+
+
+def jalali_date_string(value: jdatetime.date) -> str:
+    """Format a Jalali date using the API's normalized ASCII-digit representation."""
+    return f"{value.year:04d}/{value.month:02d}/{value.day:02d}"
+
+
+def jalali_month_length(year: int, month: int) -> int:
+    """Return the number of days in a Jalali month."""
+    if month <= 6:
+        return 31
+    if month <= 11:
+        return 30
+    return 30 if jdatetime.date(year, 1, 1).isleap() else 29
+
+
+def generate_12_month_schedule(
+    start_date: jdatetime.date,
+    due_day: int,
+    monthly_rent_toman: int,
+) -> list[dict[str, Any]]:
+    """Generate the twelve monthly payment rows after a lease start date."""
+    if not 1 <= due_day <= 31:
+        raise ValueError("due_day must be between 1 and 31")
+
+    rows: list[dict[str, Any]] = []
+    for month_index in range(1, 13):
+        total_month = (start_date.month - 1) + month_index
+        target_year = start_date.year + (total_month // 12)
+        target_month = (total_month % 12) + 1
+        target_day = min(due_day, jalali_month_length(target_year, target_month))
+        due_date = jdatetime.date(target_year, target_month, target_day)
+        rows.append(
+            {
+                "month_index": month_index,
+                "jalali_month_label": f"{PERSIAN_MONTHS[target_month - 1]} {target_year}",
+                "due_date_gregorian": due_date.togregorian(),
+                "expected_amount_toman": monthly_rent_toman,
+                "paid_amount_toman": 0,
+                "shortfall_toman": 0,
+                "status": "در انتظار سررسید",
+            }
+        )
+    return rows
 
 
 def current_jalali_month_label() -> str:

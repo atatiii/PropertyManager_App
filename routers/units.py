@@ -208,6 +208,24 @@ def get_unit_detail(
         (unit_id,),
     )
 
+    lease_history = db.fetch_all(
+        conn,
+        """
+        SELECT
+            l.*,
+            t.full_name AS tenant_name,
+            COALESCE(l.prior_debt_toman, 0) + COALESCE(
+                (SELECT SUM(rp.shortfall_toman) FROM dbo.rent_payments rp WHERE rp.lease_id = l.id),
+                0
+            ) AS total_arrears_toman
+        FROM dbo.leases l
+        JOIN dbo.tenants t ON t.id = l.tenant_id
+        WHERE l.unit_id = ? AND l.status IN (N'renewed', N'vacated')
+        ORDER BY l.id DESC
+        """,
+        (unit_id,),
+    )
+
     follow_up_notes = db.fetch_all(
         conn,
         """
@@ -227,6 +245,7 @@ def get_unit_detail(
         "municipal_fees": municipal_fees,
         "legal_cases": legal_cases,
         "follow_up_notes": follow_up_notes,
+        "lease_history": lease_history,
     }
 
 
