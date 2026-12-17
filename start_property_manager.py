@@ -10,7 +10,6 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parent
 URL = "http://127.0.0.1:8001/"
 OPENAPI_URL = URL + "openapi.json"

@@ -110,21 +110,51 @@ class PropertyManagerAPITests(unittest.TestCase):
             )
             self.assertEqual(locked_res.status_code, 429)
 
-    def test_05_dashboard_summary_exact_totals(self) -> None:
+    def test_05_dashboard_summary_invariants(self) -> None:
         with patch.dict(os.environ, self._auth_env()):
             headers = self._get_auth_headers()
             res = self.client.get("/api/dashboard/summary", headers=headers)
             self.assertEqual(res.status_code, 200)
             data = res.json()
-            self.assertEqual(data["total_units"], 8)
-            self.assertEqual(data["active_leases"], 8)
-            self.assertEqual(data["total_deposits_toman"], 760000000)
-            self.assertEqual(data["total_monthly_rent_toman"], 86000000)
-            self.assertEqual(data["total_arrears_toman"], 74500000)
+
+            for key in (
+                "total_units",
+                "active_leases",
+                "total_deposits_toman",
+                "total_monthly_rent_toman",
+                "total_arrears_toman",
+                "unpaid_months_count",
+                "expiring_soon_count",
+            ):
+                self.assertIsInstance(data[key], int)
+                self.assertGreaterEqual(data[key], 0)
+
             self.assertIn("needs_attention", data)
-            self.assertIn("overdue_leases", data["needs_attention"])
-            self.assertIn("expiring_leases", data["needs_attention"])
-            self.assertIn("active_legal_cases", data["needs_attention"])
+            needs = data["needs_attention"]
+            for section in ("overdue_leases", "expiring_leases", "active_legal_cases"):
+                self.assertIsInstance(needs[section], list)
+
+            units = self.client.get("/api/units", headers=headers).json()
+            grid = self.client.get("/api/payments/grid", headers=headers).json()
+            active_units = [u for u in units if u["active_lease_id"] is not None]
+
+            self.assertEqual(data["total_units"], len(units))
+            self.assertEqual(data["active_leases"], len(active_units))
+            self.assertEqual(data["total_deposits_toman"], sum(u["deposit_toman"] or 0 for u in active_units))
+            self.assertEqual(
+                data["total_monthly_rent_toman"],
+                sum(u["monthly_rent_toman"] or 0 for u in active_units),
+            )
+            self.assertEqual(data["total_arrears_toman"], sum(u["total_arrears_toman"] or 0 for u in active_units))
+            self.assertEqual(
+                data["total_arrears_toman"],
+                sum(item["total_arrears_toman"] for item in needs["overdue_leases"]),
+            )
+            self.assertEqual(
+                data["unpaid_months_count"],
+                sum(1 for item in grid["items"] for cell in item["cells"] if cell["status"] == "پرداخت‌نشده"),
+            )
+            self.assertEqual(data["expiring_soon_count"], len(needs["expiring_leases"]))
 
     def test_06_units_leases_payments_legal_and_export_reads(self) -> None:
         with patch.dict(os.environ, self._auth_env()):
