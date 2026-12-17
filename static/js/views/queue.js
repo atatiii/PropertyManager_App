@@ -65,6 +65,7 @@ export async function renderQueue(container, ctx) {
 
   function row(item) {
     const overdueDate = item.status !== STATUS.PAID && isPastDue(item.due_date_gregorian);
+    const isOverduePending = item.status === STATUS.PENDING && overdueDate;
     const markBtn = h('button', { class: 'btn ok small', type: 'button' }, 'پرداخت شد');
     markBtn.addEventListener('click', () => markPaid(item, markBtn));
     return h('tr', { dataset: { paymentId: item.payment_id } },
@@ -74,9 +75,13 @@ export async function renderQueue(container, ctx) {
       h('td', { class: 'money num', text: toman(item.expected_amount_toman) }),
       h('td', { class: 'money num', text: Number(item.paid_amount_toman) ? toman(item.paid_amount_toman) : '—' }),
       h('td', { class: 'money num', text: Number(item.shortfall_toman) ? toman(item.shortfall_toman) : '—' }),
-      h('td', null,
-        h('span', { class: `pill ${statusTone(item.status)}`, text: item.status }),
-        overdueDate ? h('span', { class: 'pill bad', text: 'سررسید گذشته' }) : null),
+      h('td', null, h('div', { class: 'row' },
+        isOverduePending
+          ? h('span', { class: 'pill bad', text: 'سررسید گذشته' })
+          : [
+            h('span', { class: `pill ${statusTone(item.status)}`, text: item.status }),
+            overdueDate ? h('span', { class: 'pill bad', text: 'سررسید گذشته' }) : null,
+          ])),
       h('td', null, h('div', { class: 'row' },
         item.status === STATUS.PAID ? null : markBtn,
         h('button', {

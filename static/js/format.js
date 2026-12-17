@@ -23,11 +23,20 @@ export const MONTH_NAMES = [
 ];
 
 const faNumber = new Intl.NumberFormat('fa-IR');
+const faCompact = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 1 });
 
 export function toman(value) {
   if (value === null || value === undefined || value === '') return '—';
   const n = Number(value);
   return Number.isFinite(n) ? faNumber.format(n) : '—';
+}
+
+export function compactToman(value) {
+  const n = Math.abs(Number(value));
+  if (!Number.isFinite(n)) return '—';
+  if (n >= 1_000_000) return `${faCompact.format(n / 1_000_000)} م`;
+  if (n >= 1_000) return `${faCompact.format(n / 1_000)} ه`;
+  return faNumber.format(n);
 }
 
 export function faInt(value) {
@@ -78,13 +87,13 @@ export function isValidJalaliDate(text) {
   return month >= 1 && month <= 12 && day >= 1 && day <= 31;
 }
 
-// Maps a payment status to a pill tone: ok (emerald), warn (amber), soft (muted amber), bad (rose).
+// Maps a payment status to a pill tone: ok (emerald), warn (amber), info (indigo), soft (muted amber), bad (rose).
 export function statusTone(status) {
   const s = String(status || '');
   if (s === STATUS.PAID) return 'ok';
   if (s === STATUS.UNPAID) return 'bad';
   if (s === STATUS.PARTIAL) return 'warn';
-  if (s.startsWith(STATUS.AWAIT)) return 'warn';
+  if (s.startsWith(STATUS.AWAIT)) return 'info';
   return 'soft';
 }
 

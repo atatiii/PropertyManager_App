@@ -45,7 +45,7 @@ async function request(path, { method = 'GET', json, form, query } = {}) {
 
   let res;
   try {
-    res = await fetch(url, { method, headers, body });
+    res = await fetch(url, { method, headers, body, cache: 'no-store' });
   } catch {
     throw new ApiError(0, 'ارتباط با سرور برقرار نشد');
   }

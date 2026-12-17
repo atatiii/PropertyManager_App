@@ -59,7 +59,8 @@
   font-size: 0.82rem; font-weight: 600; border: 1px solid transparent; white-space: nowrap; line-height: 1.7;
 }
 .pill.ok { color: var(--ok); background: var(--ok-bg); border-color: rgba(52, 211, 153, 0.3); }
-.pill.warn { color: var(--warn); background: var(--warn-bg); border-color: rgba(251, 191, 36, 0.3); }
+.pill.warn { color: var(--warn); background: var(--warn-bg); border-color: rgba(251, 191, 36, 0.4); }
+.pill.info { color: var(--info); background: var(--info-bg); border-color: rgba(129, 140, 248, 0.38); }
 .pill.bad { color: var(--bad); background: var(--bad-bg); border-color: rgba(251, 113, 133, 0.3); }
 .pill.soft { color: var(--warn); background: transparent; border-color: rgba(251, 191, 36, 0.25); font-weight: 500; }
 .pill.neutral { color: var(--text-dim); background: var(--surface-2); border-color: var(--border-strong); }
@@ -109,8 +110,10 @@ td .badges { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .month:hover { transform: translateY(-1px); border-color: var(--accent); }
 .month .m { font-weight: 700; font-size: 0.86rem; }
 .month .y { font-size: 0.7rem; opacity: 0.8; }
+.month .s { font-size: 0.66rem; font-weight: 600; opacity: 0.94; line-height: 1.3; margin-top: 2px; white-space: nowrap; }
 .month.ok { color: var(--ok); background: var(--ok-bg); border-color: rgba(52, 211, 153, 0.35); }
-.month.warn { color: var(--warn); background: var(--warn-bg); border-color: rgba(251, 191, 36, 0.35); }
+.month.warn { color: var(--warn); background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.48); }
+.month.info { color: var(--info); background: var(--info-bg); border-color: rgba(129, 140, 248, 0.4); }
 .month.soft { color: var(--warn); background: transparent; border-style: dashed; border-color: rgba(251, 191, 36, 0.3); }
 .month.bad { color: var(--bad); background: var(--bad-bg); border-color: rgba(251, 113, 133, 0.4); }
 
@@ -120,8 +123,8 @@ td .badges { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 }
 .grid-table th.sticky { background: var(--surface-2); }
 .grid-table td { padding: 8px 6px; }
-.grid-table .month { min-width: 78px; }
-.legend { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.grid-table .month { min-width: 88px; }
+.legend { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
 /* ---------- Search results ---------- */
 .search-input { border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; padding: 18px 20px; font-size: 1.05rem; }

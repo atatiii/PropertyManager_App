@@ -3,20 +3,40 @@
 import { api } from '../api.js';
 import { h } from '../dom.js';
 import { openUnit } from '../drawer.js';
-import { faInt, normalizeSearch, splitMonthLabel, statusTone, toman } from '../format.js';
+import {
+  STATUS, canonicalStatus, compactToman, faInt, normalizeSearch, splitMonthLabel, statusTone, toman,
+} from '../format.js';
 import { openPaymentEditor } from '../payment-editor.js';
 
 let filterText = '';
 
+function cellSubLabel(cell) {
+  const status = canonicalStatus(cell.status);
+  if (status === STATUS.PARTIAL) {
+    const shortfall = Number(cell.shortfall_toman) || 0;
+    return shortfall > 0 ? `ناقص · ${compactToman(shortfall)}` : 'ناقص';
+  }
+  if (status === STATUS.AWAIT) return 'در انتظار';
+  return null;
+}
+
 function pill(cell, lease) {
   const { month, year } = splitMonthLabel(cell.jalali_month_label);
+  const sub = cellSubLabel(cell);
+  const shortfall = Number(cell.shortfall_toman) || 0;
+  const tooltip = canonicalStatus(cell.status) === STATUS.PARTIAL && shortfall > 0
+    ? `${cell.jalali_month_label} — ${cell.status} — پرداخت‌شده: ${toman(cell.paid_amount_toman)} · کسری: ${toman(shortfall)} تومان`
+    : `${cell.jalali_month_label} — ${cell.status} — اجاره: ${toman(cell.expected_amount_toman)} تومان`;
   return h('button', {
     class: `month ${statusTone(cell.status)}`, type: 'button', dataset: { paymentId: cell.payment_id },
-    title: `${cell.jalali_month_label} — ${cell.status} — اجاره: ${toman(cell.expected_amount_toman)} تومان`,
+    title: tooltip,
     onClick: () => openPaymentEditor(cell, {
       title: `${lease.complex_name} · واحد ${lease.unit_number} — ${cell.jalali_month_label}`,
     }),
-  }, h('span', { class: 'm', text: month }), h('span', { class: 'y num', text: year }));
+  },
+  h('span', { class: 'm', text: month }),
+  h('span', { class: 'y num', text: year }),
+  sub ? h('span', { class: 's num', text: sub }) : null);
 }
 
 export async function renderGrid(container, ctx) {
@@ -52,11 +72,12 @@ export async function renderGrid(container, ctx) {
   const headers = [h('th', { class: 'sticky', text: 'واحد و مستاجر' })];
   for (let i = 1; i <= 12; i += 1) headers.push(h('th', { text: `ماه ${faInt(i)}` }));
 
-  const legend = h('div', { class: 'legend' },
-    h('span', { class: 'pill ok', text: 'پرداخت‌شده' }),
-    h('span', { class: 'pill warn', text: 'ناقص / در انتظار تایید' }),
-    h('span', { class: 'pill bad', text: 'پرداخت‌نشده' }),
-    h('span', { class: 'pill soft', text: 'در انتظار سررسید' }));
+  const legend = h('div', { class: 'legend', role: 'list', 'aria-label': 'راهنمای وضعیت پرداخت‌ها' },
+    h('span', { class: 'pill ok', role: 'listitem', text: 'پرداخت‌شده' }),
+    h('span', { class: 'pill warn', role: 'listitem', text: 'پرداخت ناقص' }),
+    h('span', { class: 'pill info', role: 'listitem', text: 'در انتظار تایید' }),
+    h('span', { class: 'pill bad', role: 'listitem', text: 'پرداخت‌نشده' }),
+    h('span', { class: 'pill soft', role: 'listitem', text: 'در انتظار سررسید' }));
 
   const filterInput = h('input', {
     class: 'input', type: 'search', autocomplete: 'off', value: filterText,
